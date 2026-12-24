@@ -1,8 +1,9 @@
 #include <SDL3/SDL_main.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
-#include "games.hpp"
 #include "stb_image.h"
+
+#include "games.hpp"
 #include <filesystem>
 #include <iostream>
 #include <variant>
@@ -12,7 +13,7 @@ enum Mode { Boot, Menu, Card, Play, End, Movie, Settings, Pause };
 Mode mode = Boot;
 float timer = 0, angle = 1.8, target = -1.570796;
 int slot = 0, completed = 0, volume = 5;
-bool running = true, debug = false, scan = true, test = false;
+bool running = true, debug = false, scan = false, test = false;
 string savePath;
 SDL_Window *window;
 SDL_Gamepad *pad;
@@ -175,9 +176,8 @@ void paint() {
   sky(ink, 0x28374e);
   auto &s = slots[slot];
   if (mode == Menu || mode == Boot || mode == Settings) {
-    for (int j = 0; j < 640; j += 5)
-      box(j, 0, 2, 360, ink, 130);
-    rotor(angle, mode == Boot ? min(1.f, timer * .6f) : 1);
+    SDL_RenderTexture(r, terminal, nullptr, nullptr);
+    rotor(angle, mode == Boot ? min(.84f, timer * .6f) : .84f);
     if (mode == Boot) {
       panel("PangeaSuperCorp", "INTERACTIVE   /   PRESENTS");
       return;
@@ -192,11 +192,14 @@ void paint() {
       if (completed >> i & 1)
         label("*", x + 12, y + 7, 2, gold);
     }
-    box(0, 0, 640, 25, ink);
-    label("PANGEA   /   DEMO DISK     VOL. 01", 320, 6, 1.65);
-    box(143, 275, 354, 51, ink, 242);
-    label("0" + num(slot + 1) + "   " + s.title, 320, 281, 2, cyan);
-    label("A   START DEMO", 320, 306, 1.4, gold);
+    for (int j = 0; j < 27; j++)
+      box(137, j, 366, 1, mix(ink, 0x8f96a6, exp(-.22f * j)));
+    label("D E M O    D I S K", 320, 6, 1.65);
+    box(152, 287, 336, 43, 0x9298a1);
+    box(154, 289, 332, 39, ink);
+    label("0" + num(slot + 1) + "   " + s.title, 320, 292, 2, cyan);
+    label("A   START DEMO", 320, 313, 1.4, gold);
+    box(0, 333, 640, 27, ink, 225);
     label("ARROWS  SELECT    ENTER  START    X  OPTIONS    ESC  EXIT", 320, 339,
           1.45);
     if (mode == Settings)
@@ -283,7 +286,23 @@ bool smoke() {
     SDL_SaveBMP(p, (name + ".bmp").c_str());
     SDL_DestroySurface(p);
   };
+  bool video = SDL_getenv("DEMO_VIDEO");
+  int frame = 0;
+  auto record = [&]() {
+    paint();
+    capture("frame" + num(frame++));
+  };
   mode = Menu;
+  if (video)
+    for (int i = 0; i < 120; i++) {
+      if (i % 24 == 0)
+        choose(1);
+      tick({}, false, false);
+      if (i % 3 == 0)
+        record();
+    }
+  slot = 0;
+  target = -1.570796;
   angle = target;
   paint();
   capture("menu");
@@ -300,8 +319,23 @@ bool smoke() {
         tick({}, false, false);
       if (mode != Play)
         return false;
+      for (int f = 0; f < 60; f++)
+        tick({}, false, false);
       paint();
       capture(num(i));
+      for (int j = 0; j < 100; j++) {
+        Input motionInput;
+        motionInput.a = j == 0 || (i == 0 && j == 48) || (i == 4 && j == 72);
+        motionInput.dy = -1;
+        motionInput.dx = i == 4 ? 1 : 0;
+        tick(motionInput, false, false);
+        if (video && j % 3 == 0)
+          record();
+        else if (j % 20 == 0)
+          paint();
+      }
+      paint();
+      capture("move" + num(i));
       tick({}, true, true);
       if (mode != Pause)
         return false;
@@ -311,6 +345,25 @@ bool smoke() {
     if (mode != Menu)
       return false;
   }
+  Arcana chain;
+  chain.hand = {0, 1, 7, 9};
+  chain.foe = 100;
+  chain.tick({.a = true});
+  chain.tick({.a = true});
+  if (chain.combo != 2 || chain.damage != 12 || chain.burst <= 0)
+    return false;
+  Depths pickup;
+  pickup.x = 135;
+  pickup.y = 232;
+  pickup.tick({});
+  pickup.tick({});
+  if (pickup.shells != 1)
+    return false;
+  pickup.enemy = 0;
+  for (int i = 0; i < 530; ++i)
+    pickup.tick({.dx = 1});
+  if (pickup.room != 1)
+    return false;
   Station st;
   for (int i = 0; i < 5; i++) {
     st.x = st.tx[i] + .5;
@@ -407,13 +460,20 @@ int main(int argc, char **argv) {
                                    SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
   SDL_SetRenderVSync(r, 1);
+  motion = load("assets/motion.png");
+  jungle = load("assets/jungle.png");
+  terminal = load("assets/terminal.png");
+  tarot = load("assets/tarot.png");
+  if (!world.init() || !motion || !jungle || !terminal || !tarot)
+    return 6;
   atlas = load("assets/covers.png");
   sprites = load("assets/sprites.png");
-  horizons = load("assets/horizons.png");
-  if (!atlas || !sprites || !horizons)
+
+  if (!atlas || !sprites)
     return 6;
   if (test) {
     bool ok = smoke();
+    stbi_image_free(world.tex);
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -517,6 +577,7 @@ int main(int argc, char **argv) {
   SDL_DestroyAudioStream(stream);
   SDL_free(wav);
   SDL_CloseGamepad(pad);
+  stbi_image_free(world.tex);
   SDL_DestroyRenderer(r);
   SDL_DestroyWindow(window);
   SDL_Quit();

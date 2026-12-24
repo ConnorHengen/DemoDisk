@@ -57,13 +57,13 @@ void label(string s, float x, float y, float size = 1.5, Color c = white) {
   x -= stb_easy_font_width(s.data()) * size / 2;
   for (int i = 0; i < n * 4; i += 4)
     box(round(x + b[i].x * size), round(y + b[i].y * size),
-        max(1.f, round((b[i + 1].x - b[i].x) * size)),
-        max(1.f, round((b[i + 2].y - b[i].y) * size)), c);
+        max(1.f, round(x + b[i + 1].x * size) - round(x + b[i].x * size)),
+        max(1.f, round(y + b[i + 2].y * size) - round(y + b[i].y * size)), c);
 }
 void art(int i, float x, float y, float w, float h) {
   i %= 6;
-  float sw = min(500.f, 500 * w / h), sh = min(500.f, 500 * h / w);
-  SDL_FRect src{512 * (i % 3) + 256 - sw / 2, 512 * (i / 3) + 256 - sh / 2, sw,
+  float sw = min(636.f, 356 * w / h), sh = min(356.f, 636 * h / w);
+  SDL_FRect src{640 * (i % 3) + 320 - sw / 2, 360 * (i / 3) + 180 - sh / 2, sw,
                 sh},
       dst{x, y, w, h};
   SDL_RenderTexture(r, atlas, &src, &dst);
@@ -76,7 +76,7 @@ void rotor(float angle, float scale) {
           p = scale * 530 / (530 - z + y * .28f);
     float light = .46 + .25 * cos(a * 2) + .22 * sin(a * 5 + z * .16) +
                   .11 * cos(a * 11 + clockTime);
-    return SDL_Vertex{{320 + x * p, 164 + (y * .96f + z * .28f) * p},
+    return SDL_Vertex{{320 + x * p, 176 + (y * .96f + z * .28f) * p},
                       {light * .91f, light, min(1.f, light * 1.19f), 1},
                       {}};
   };
@@ -95,13 +95,24 @@ void rotor(float angle, float scale) {
   SDL_RenderGeometry(r, nullptr, mesh.data(), mesh.size(), nullptr, 0);
   for (int i = 0; i < 8; i++) {
     float a = angle + i * .78539816, p = scale * 530 / (516 + 24 * sin(a)),
-          x = 320 + 86 * cos(a) * p, y = 164 + (82 * sin(a) + 4) * p;
-    oval(x, y, 30 * p, 29 * p, ink);
-    oval(x, y, 28 * p, 27 * p, i < 6 ? white : gold);
-    art(i, x - 20 * p, y - 19 * p, 40 * p, 38 * p);
-    if (i >= 6) {
-      box(x - 20 * p, y - 9, 40 * p, 18, ink);
-      label(i == 6 ? "REEL" : "FILM", x, y - 5, 1, gold);
+          x = 320 + 86 * cos(a) * p, y = 176 + (82 * sin(a) + 4) * p;
+    bool active = sin(a) < -.98;
+    oval(x, y, 32 * p, 31 * p, ink);
+    oval(x, y, 30 * p, 29 * p, active ? cyan : 0x9396ad);
+    for (int j = int(27 * p); j > 0; j--) {
+      float f = j / (27 * p);
+      oval(x, y - 7 * p * (1 - f), j, j,
+           mix(0x222130, active ? 0x99ebff : 0xfbf4ec, 1 - f * f));
     }
+    oval(x, y - 10 * p, 13 * p, 4 * p, white);
   }
+  for (int j = int(51 * scale); j > 0; j--) {
+    float f = j / scale;
+    float l = .33f + .23f * cos(f * .46f) + .13f * sin(f * 1.53f);
+    if (j % 10 == 0)
+      l = .9;
+    oval(320, 178, j, j, mix(ink, white, l));
+  }
+  oval(320, 178, 11 * scale, 11 * scale, ink);
+  oval(320, 178, 6 * scale, 6 * scale, cyan);
 }
