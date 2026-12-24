@@ -1,0 +1,524 @@
+#include <SDL3/SDL_main.h>
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include "games.hpp"
+#include "stb_image.h"
+#include <filesystem>
+#include <iostream>
+#include <variant>
+using Game = variant<Arcana, Station, Course, Quest, Depths>;
+Game game;
+enum Mode { Boot, Menu, Card, Play, End, Movie, Settings, Pause };
+Mode mode = Boot;
+float timer = 0, angle = 1.8, target = -1.570796;
+int slot = 0, completed = 0, volume = 5;
+bool running = true, debug = false, scan = true, test = false;
+string savePath;
+SDL_Window *window;
+SDL_Gamepad *pad;
+SDL_AudioStream *stream;
+Uint8 *wav;
+Uint32 length;
+int track = -1;
+float frameMs = 16;
+void sound(int i) {
+  if (test)
+    return;
+  if (i != track) {
+    SDL_DestroyAudioStream(stream);
+    stream = nullptr;
+    SDL_free(wav);
+    wav = nullptr;
+    SDL_AudioSpec spec;
+    track = i;
+    if (SDL_LoadWAV(("assets/" + num(i) + ".wav").c_str(), &spec, &wav,
+                    &length)) {
+      stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                         &spec, nullptr, nullptr);
+      if (stream)
+        SDL_ResumeAudioStreamDevice(stream);
+    }
+  }
+  if (stream) {
+    SDL_SetAudioStreamGain(stream, volume * .08f);
+    if (SDL_GetAudioStreamQueued(stream) < 4096)
+      SDL_PutAudioStreamData(stream, wav, length);
+  }
+}
+void change(Mode m) {
+  mode = m;
+  timer = 0;
+}
+void start() {
+  if (slot >= 6) {
+    change(Movie);
+    return;
+  }
+  switch (slot) {
+  case 0:
+    game.emplace<Arcana>();
+    break;
+  case 1:
+    game.emplace<Station>();
+    break;
+  case 2:
+  case 5:
+    game.emplace<Course>().city = slot == 5;
+    break;
+  case 3:
+    game.emplace<Quest>();
+    break;
+  case 4:
+    game.emplace<Depths>();
+    break;
+  }
+  change(Card);
+}
+void choose(int delta) {
+  slot = (slot + delta + 8) % 8;
+  target -= delta * .78539816;
+}
+void save() {
+  if (!test)
+    ofstream(savePath) << completed << " " << volume << " " << scan;
+}
+void tick(Input k, bool back, bool any) {
+  timer += 1.f / 60;
+  clockTime += 1.f / 60;
+  angle += (target - angle) * .13;
+  switch (mode) {
+  case Boot:
+    if (any || timer >= 4)
+      change(Menu);
+    break;
+  case Movie:
+    if (any || timer > 24)
+      change(Menu);
+    break;
+  case Menu:
+    if (back)
+      running = false;
+    if (k.step)
+      choose(k.step);
+    if (k.a)
+      start();
+    else if (k.x || k.b)
+      change(Settings);
+    break;
+  case Settings:
+    volume = clamp(volume + k.step, 0, 10);
+    if (k.x)
+      scan = !scan;
+    if (k.a)
+      SDL_SetWindowFullscreen(
+          window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+    if (back || k.b) {
+      save();
+      change(Menu);
+    }
+    break;
+  case Card:
+    if (back)
+      change(Menu);
+    else if (timer >= 5)
+      change(Play);
+    break;
+  case Pause:
+    if (back || k.a)
+      change(Play);
+    else if (k.b)
+      change(Menu);
+    else if (k.x)
+      start();
+    break;
+  case Play:
+    if (back) {
+      change(Pause);
+      break;
+    }
+    visit(
+        [&](auto &g) {
+          g.elapsed += 1.f / 60;
+          g.tick(k);
+          if (g.result) {
+            if (g.result > 0) {
+              completed |= 1 << slot;
+              save();
+            }
+            change(End);
+          }
+        },
+        game);
+    break;
+  case End:
+    if (back || k.b)
+      change(Menu);
+    else if (k.x)
+      start();
+    else if (k.a) {
+      if (auto p = get_if<Course>(&game); p && p->freeRide) {
+        p->result = 0;
+        change(Play);
+      } else
+        start();
+    }
+    break;
+  }
+}
+void panel(string title, string hint) {
+  box(0, 122, 640, 110, ink, 237);
+  box(0, 122, 640, 2, cyan);
+  label(title, 320, 146, 2.4);
+  label(hint, 320, 198, 1.45, gold);
+}
+void paint() {
+  sky(ink, 0x28374e);
+  auto &s = slots[slot];
+  if (mode == Menu || mode == Boot || mode == Settings) {
+    for (int j = 0; j < 640; j += 5)
+      box(j, 0, 2, 360, ink, 130);
+    rotor(angle, mode == Boot ? min(1.f, timer * .6f) : 1);
+    if (mode == Boot) {
+      panel("PangeaSuperCorp", "INTERACTIVE   /   PRESENTS");
+      return;
+    }
+    for (int i = 0; i < 8; i++) {
+      int x = i < 4 ? 9 : 501, y = 28 + 76 * (i % 4);
+      box(x, y, 130, 72, i == slot ? cyan : 0x596177);
+      box(x + 2, y + 2, 126, 68, ink);
+      art(i, x + 4, y + 4, 122, 64);
+      box(x + 4, y + 47, 122, 21, ink, 211);
+      label(slots[i].title, x + 65, y + 53, 1.15, i == slot ? cyan : white);
+      if (completed >> i & 1)
+        label("*", x + 12, y + 7, 2, gold);
+    }
+    box(0, 0, 640, 25, ink);
+    label("PANGEA   /   DEMO DISK     VOL. 01", 320, 6, 1.65);
+    box(143, 275, 354, 51, ink, 242);
+    label("0" + num(slot + 1) + "   " + s.title, 320, 281, 2, cyan);
+    label("A   START DEMO", 320, 306, 1.4, gold);
+    label("ARROWS  SELECT    ENTER  START    X  OPTIONS    ESC  EXIT", 320, 339,
+          1.45);
+    if (mode == Settings)
+      panel("VOLUME  < " + num(volume) + " >",
+            "A FULLSCREEN    X SCANLINES    B BACK");
+  } else if (mode == Movie || mode == Card) {
+    int i = mode == Card ? slot : int(timer / 4) % 6;
+    float z = fmod(timer, 5) * 8;
+    art(i, -z, -z, 640 + 2 * z, 360 + 2 * z);
+    box(0, 237, 640, 123, ink, 216);
+    label(mode == Movie && slot == 7 ? "PangeaSuperCorp" : slots[i].title, 320,
+          251, 3.1, gold);
+    label(mode == Movie ? (slot == 7 ? "DEMO DISK   /   " + slots[i].title
+                                     : "PLAY THE DEMO   /   0" + num(i + 1))
+                        : s.help,
+          320, 300, 1.45);
+    box(0, 348, 640 * timer / (mode == Card ? 5 : 24), 3, cyan);
+  } else {
+    visit([](auto &g) { g.paint(); }, game);
+    box(0, 0, 640, 23, ink);
+    label(s.title + "     /     ESC  PAUSE", 320, 6, 1.4);
+    box(0, 331, 640, 29, ink);
+    label(s.help, 320, 340, 1.35);
+    if (mode == Pause)
+      panel("PAUSED", "A RESUME    X RESTART    B MENU");
+    if (mode == End)
+      visit(
+          [](auto &g) {
+            string wins[] = {"THE KING FALLS", "SIGNAL SENT",
+                             "TRAILS OPEN",    "THE GARDEN LIVES",
+                             "ROOTS RELEASED", "CITY UNLOCKED"};
+            panel(g.result > 0 ? wins[slot] : "TRY AGAIN",
+                  num(g.elapsed) + " SEC    A " +
+                      ((slot == 2 || slot == 5) ? "FREE ROAM" : "REPLAY") +
+                      "    B MENU");
+          },
+          game);
+  }
+  if (scan)
+    for (int y = 1; y < 360; y += 2)
+      box(0, y, 640, 1, 0, 29);
+  if (debug)
+    label(string(SDL_GetRendererName(r)) + "  " +
+              num(1000 / max(1.f, frameMs)) + " FPS " + num(frameMs) + " MS",
+          84, 7, 1, cyan);
+}
+SDL_Texture *load(const char *path) {
+  int w, h, n;
+  auto data = stbi_load(path, &w, &h, &n, 4);
+  if (!data)
+    return nullptr;
+  auto surface =
+      SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, data, w * 4);
+  auto t = SDL_CreateTextureFromSurface(r, surface);
+  SDL_DestroySurface(surface);
+  stbi_image_free(data);
+  if (t)
+    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+  return t;
+}
+bool courseTest(bool city) {
+  Course g;
+  g.city = city;
+  for (int i = 0; i < 20000 && !g.result; i++) {
+    Input k;
+    if (!g.mounted) {
+      if (g.level < 4)
+        k.b = true;
+      else
+        k.a = true;
+    }
+    float delta = g.curve(g.gate * 90) - g.lane;
+    k.dx = (delta > .03f) - (delta < -.03f);
+    k.dy = -1;
+    g.tick(k);
+  }
+  return g.result == 1 && g.freeRide;
+}
+bool smoke() {
+  auto capture = [](string name) {
+    if (!SDL_getenv("DEMO_CAPTURE"))
+      return;
+    auto p = SDL_RenderReadPixels(r, nullptr);
+    SDL_SaveBMP(p, (name + ".bmp").c_str());
+    SDL_DestroySurface(p);
+  };
+  mode = Menu;
+  angle = target;
+  paint();
+  capture("menu");
+  for (int i = 0; i < 8; i++) {
+    slot = i;
+    start();
+    paint();
+    if (i < 6) {
+      for (int j = 0; j < 299; j++)
+        tick({}, false, false);
+      if (mode != Card)
+        return false;
+      for (int j = 0; j < 10; j++)
+        tick({}, false, false);
+      if (mode != Play)
+        return false;
+      paint();
+      capture(num(i));
+      tick({}, true, true);
+      if (mode != Pause)
+        return false;
+      tick({.b = true}, false, true);
+    } else
+      tick({}, false, true);
+    if (mode != Menu)
+      return false;
+  }
+  Station st;
+  for (int i = 0; i < 5; i++) {
+    st.x = st.tx[i] + .5;
+    st.y = st.ty[i] + .5;
+    st.dial = st.codes[i];
+    st.tick({.a = true});
+  }
+  Depths d;
+  d.enter(14);
+  d.enemy = 1;
+  d.x = d.foe;
+  d.tick({.b = true});
+  Course c;
+  c.route = 1;
+  c.gate = 12;
+  c.hits = 9;
+  c.dist = 1080;
+  c.mounted = true;
+  c.tick({});
+  Quest q;
+  q.stage = 6;
+  q.enemy = 1;
+  q.tick({.b = true});
+  Arcana a;
+  a.stage = 8;
+  a.foe = 1;
+  a.tick({.a = true});
+  return courseTest(true) && courseTest(false) && st.result == 1 &&
+         d.result == 1 && c.result == 1 && q.result == 1 && a.result == 1;
+}
+int main(int argc, char **argv) {
+  string direct, backend;
+  for (int i = 1; i < argc; i++) {
+    string arg = argv[i];
+    if (arg == "--skip-intro")
+      mode = Menu;
+    else if (arg == "--debug")
+      debug = true;
+    else if (arg == "--game" && i + 1 < argc)
+      direct = argv[++i];
+    else if (arg == "--renderer" && i + 1 < argc)
+      backend = argv[++i];
+    else if (arg == "--validate-assets" || arg == "--self-test")
+      test = true;
+    else
+      return 2;
+  }
+  if (test)
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  if (!SDL_Init(SDL_INIT_VIDEO |
+                (test ? 0 : SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))) {
+    cerr << SDL_GetError();
+    return 1;
+  }
+  filesystem::current_path(SDL_GetBasePath());
+  ifstream manifest("assets/slots.txt");
+  for (auto &s : slots)
+    if (!getline(manifest, s.id, '|') || !getline(manifest, s.title, '|') ||
+        !getline(manifest, s.help))
+      return 3;
+  for (int i = 0; i < 7; i++) {
+    SDL_AudioSpec spec;
+    Uint8 *data = nullptr;
+    Uint32 count = 0;
+    if (!SDL_LoadWAV(("assets/" + num(i) + ".wav").c_str(), &spec, &data,
+                     &count) ||
+        !count)
+      return 4;
+    SDL_free(data);
+  }
+  if (!test) {
+    if (auto p = SDL_GetPrefPath("PangeaSuperCorp", "DemoDisk")) {
+      savePath = string(p) + "profile";
+      SDL_free(p);
+      ifstream(savePath) >> completed >> volume >> scan;
+    }
+  }
+  window =
+      SDL_CreateWindow("Demo Disk  /  PangeaSuperCorp", 1280, 720,
+                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#ifdef __APPLE__
+  if (backend.empty() || backend == "auto")
+    backend = "metal";
+#endif
+  r = SDL_CreateRenderer(window, test ? "software"
+                                 : backend.empty() || backend == "auto"
+                                     ? nullptr
+                                     : backend.c_str());
+  if (!r) {
+    cerr << SDL_GetError();
+    return 5;
+  }
+  SDL_SetRenderLogicalPresentation(r, 640, 360,
+                                   SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderVSync(r, 1);
+  atlas = load("assets/covers.png");
+  sprites = load("assets/sprites.png");
+  horizons = load("assets/horizons.png");
+  if (!atlas || !sprites || !horizons)
+    return 6;
+  if (test) {
+    bool ok = smoke();
+    SDL_DestroyRenderer(r);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return ok ? 0 : 7;
+  }
+  if (!direct.empty()) {
+    while (slot < 6 && slots[slot].id != direct)
+      slot++;
+    if (slot == 6)
+      return 2;
+    target -= slot * .78539816;
+    start();
+  }
+  Uint64 last = SDL_GetTicksNS();
+  double lag = 0;
+  int previous = 0;
+  Input k;
+  bool any = false, back = false;
+  while (running) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      SDL_ConvertEventToRenderCoordinates(r, &e);
+      if (e.type == SDL_EVENT_QUIT)
+        running = false;
+      if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad)
+        pad = SDL_OpenGamepad(e.gdevice.which);
+      if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad &&
+          !SDL_GamepadConnected(pad)) {
+        SDL_CloseGamepad(pad);
+        pad = nullptr;
+      }
+      if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+        any = true;
+        auto c = e.key.key;
+        k.a |= c == SDLK_RETURN || c == SDLK_SPACE || c == SDLK_A;
+        k.b |= c == SDLK_B || c == SDLK_Z;
+        k.x |= c == SDLK_X;
+        back |= c == SDLK_ESCAPE;
+      }
+      if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        any = true;
+        auto c = e.gbutton.button;
+        k.a |= c == SDL_GAMEPAD_BUTTON_SOUTH;
+        k.b |= c == SDL_GAMEPAD_BUTTON_EAST;
+        k.x |= c == SDL_GAMEPAD_BUTTON_WEST;
+        back |= c == SDL_GAMEPAD_BUTTON_START || c == SDL_GAMEPAD_BUTTON_BACK;
+      }
+      if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        any = true;
+        int x = e.button.x, y = e.button.y;
+        if (e.button.button == SDL_BUTTON_LEFT && mode == Menu &&
+            (x < 140 || x > 500) && y >= 28 && y < 332) {
+          int id = (x > 500 ? 4 : 0) + (y - 28) / 76;
+          if (id != slot)
+            choose(id - slot);
+          else
+            k.a = true;
+        } else if (e.button.button == SDL_BUTTON_RIGHT)
+          k.x = true;
+        else
+          k.a = true;
+      }
+    }
+    auto keys = SDL_GetKeyboardState(nullptr);
+    auto held = [&](SDL_Scancode c, SDL_GamepadButton b, SDL_GamepadAxis a,
+                    int sign) {
+      return keys[c] || (pad && (SDL_GetGamepadButton(pad, b) ||
+                                 sign * SDL_GetGamepadAxis(pad, a) > 15500));
+    };
+    k.dx = held(SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+                SDL_GAMEPAD_AXIS_LEFTX, 1) -
+           held(SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+                SDL_GAMEPAD_AXIS_LEFTX, -1);
+    k.dy = held(SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+                SDL_GAMEPAD_AXIS_LEFTY, 1) -
+           held(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP,
+                SDL_GAMEPAD_AXIS_LEFTY, -1);
+    int direction = k.dx ? k.dx : k.dy;
+    if (direction != previous && direction)
+      k.step = direction;
+    previous = direction;
+    auto now = SDL_GetTicksNS();
+    frameMs = .95f * frameMs + .05f * (now - last) * 1e-6;
+    lag += min(.1, (now - last) * 1e-9);
+    last = now;
+    while (lag >= 1. / 60) {
+      tick(k, back, any);
+      lag -= 1. / 60;
+      k = {k.dx, k.dy};
+      any = back = false;
+    }
+    sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6 ? 6
+                                                                        : slot);
+    color(0);
+    SDL_RenderClear(r);
+    paint();
+    SDL_RenderPresent(r);
+    SDL_Delay(1);
+  }
+  save();
+  SDL_DestroyAudioStream(stream);
+  SDL_free(wav);
+  SDL_CloseGamepad(pad);
+  SDL_DestroyRenderer(r);
+  SDL_DestroyWindow(window);
+  SDL_Quit();
+  return 0;
+}
