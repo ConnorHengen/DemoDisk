@@ -1,7 +1,7 @@
 #pragma once
 struct Valley : Run {
   bool riding = false, started = false, won = false;
-  Course mount;
+  Mount mount;
   Point p{}, horse{1, 0, 1}, guide{-1, 0, 2}, merchant{12, 0, 6}, foe{};
   float yaw = 0, pitch = .28, facing = 0, horseYaw = 0, step = 0, hit = 0,
         cool = 0, clock = 0, jump = 0, vy = 0;

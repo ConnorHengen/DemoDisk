@@ -5,12 +5,13 @@ bool playTests() {
     return false;                                                              \
   }
   Depths d;
+  d.enter(0);
   d.x = 335;
   d.y = 238;
   d.vy = 4;
   d.tick({});
   CHECK(d.vy < 0 && d.bugs.front().hp == 0);
-  d.enter(14);
+  d.enter(2);
   d.bugs.resize(1);
   d.bugs[0] = {0, 1, 110, 290, 110, 0};
   d.x = 35;
@@ -19,15 +20,16 @@ bool playTests() {
   d.tick({.b = true});
   for (int i = 0; i < 10 && !d.result; i++)
     d.tick({});
-  CHECK(d.result == 1);
+  CHECK(!d.bugs[0].hp);
   Depths fall;
+  fall.enter(0);
   fall.hp = 1;
   fall.x = 335;
   fall.tick({});
   CHECK(fall.death > 0 && !fall.result);
   for (int i = 0; i < 70; i++)
     fall.tick({});
-  CHECK(fall.result == -1);
+  CHECK(fall.x == 35 && fall.hp == 8);
   Station s;
   s.tick({.fire = true});
   CHECK(s.guards[0].hp == 0 && s.ammo == 11);
@@ -106,10 +108,61 @@ bool playTests() {
   door.tick({.a = true, .ry = .5f, .aim = true});
   CHECK(door.p.y > 0 && door.aim && door.pitch > 0);
   Depths spring;
+  spring.enter(0);
   spring.x = spring.px(2, 0);
   spring.y = spring.py(2);
   spring.tick({});
   CHECK(spring.vy < -10);
+  for (int level = 0; level < 3; level++) {
+    Depths run;
+    run.enter(level);
+    for (int t = 0; t < 5000 && !run.map; t++) {
+      run.elapsed += 1.f / 60;
+      Input move;
+      move.dx = 1;
+      move.a = run.vy == 0 || (run.vy > 1 && run.jumps == 1);
+      move.b = t % 25 == 0;
+      run.tick(move);
+    }
+    CHECK(run.map);
+  }
+
 #undef CHECK
+  return true;
+}
+bool raceTest() {
+  Race g;
+  g.tick({.a = true});
+  g.tick({.step = 1});
+  g.tick({.a = true});
+  g.tick({.step = 1});
+  g.tick({.a = true});
+  if (g.model != 1 || g.track != 1 || g.screen != Race::Driving)
+    return false;
+  g.time = 0;
+  auto &c = g.cars[0];
+  for (int i = 0; i < 60; i++)
+    g.tick({.rt = 1});
+  if (c.speed < 6 || abs(c.pitch) < .00001)
+    return false;
+  for (int i = 0; i < 120; i++)
+    g.tick({.lt = 1});
+  if (c.speed >= 0)
+    return false;
+  c.p = g.edge(4, 10);
+  c.v = g.normal[4] * 19;
+  g.contact(c);
+  if (c.damage <= 0)
+    return false;
+  for (int t = 0; t < 3; t++) {
+    g.track = t;
+    g.start();
+    for (int i = 0; i < 10000 && c.progress < 320; i++)
+      g.pilot(c, 1);
+    if (c.progress < 320) {
+      cerr << "AI stalled on " << t << " at " << c.progress;
+      return false;
+    }
+  }
   return true;
 }

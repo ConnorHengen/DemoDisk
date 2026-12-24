@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <iostream>
 #include <variant>
-using Game = variant<Arcana, Station, Course, Valley, Depths>;
+using Game = variant<Arcana, Station, Race, Valley, Depths>;
 Game game;
 enum Mode { Boot, Menu, Card, Play, End, Movie, Settings, Pause };
 Mode mode = Boot;
@@ -76,7 +76,7 @@ void start() {
     game.emplace<Valley>().riding = true;
     break;
   case 5:
-    game.emplace<Course>().city = slot == 5;
+    game.emplace<Race>();
     break;
   case 3:
     game.emplace<Valley>();
@@ -93,7 +93,41 @@ void choose(int delta) {
 }
 void save() {
   if (!test)
-    ofstream(savePath) << completed << " " << volume << " " << scan;
+    ofstream(savePath) << completed << " " << volume << " " << scan << " "
+                       << unlocked;
+}
+void markComplete(int i) {
+  completed |= 1 << i;
+  save();
+}
+struct Sample {
+  Uint8 *data = nullptr;
+  Uint32 size = 0;
+  SDL_AudioStream *output = nullptr;
+};
+Sample effects[9];
+void fx(int i) {
+  auto &e = effects[i];
+  if (!e.output)
+    return;
+  SDL_SetAudioStreamGain(e.output, volume * .065f);
+  SDL_ClearAudioStream(e.output);
+  SDL_PutAudioStreamData(e.output, e.data, e.size);
+}
+void motor() {
+  auto &e = effects[8];
+  if (!e.output)
+    return;
+  auto *g = get_if<Race>(&game);
+  if (mode != Play || !g || g->screen != Race::Driving) {
+    SDL_ClearAudioStream(e.output);
+    return;
+  }
+  SDL_SetAudioStreamGain(e.output, volume * .038f);
+  SDL_SetAudioStreamFrequencyRatio(
+      e.output, .68f + fmod(abs(g->cars[0].speed), 15.f) * .045f);
+  if (SDL_GetAudioStreamQueued(e.output) < 4096)
+    SDL_PutAudioStreamData(e.output, e.data, e.size);
 }
 void tick(Input k, bool back, bool any) {
   timer += 1.f / 60;
@@ -169,10 +203,7 @@ void tick(Input k, bool back, bool any) {
     else if (k.x)
       start();
     else if (k.a) {
-      if (auto p = get_if<Course>(&game); p && p->freeRide) {
-        p->result = 0;
-        change(Play);
-      } else if (auto v = get_if<Valley>(&game); v && v->won) {
+      if (auto v = get_if<Valley>(&game); v && v->won) {
         v->result = 0;
         change(Play);
       } else
@@ -237,7 +268,12 @@ void paint() {
     box(0, 0, 640, 23, ink);
     label(s.title + "     /     ESC  PAUSE", 320, 6, 1.4);
     box(0, 331, 640, 29, ink);
-    label(s.help, 320, 340, 1.35);
+    string instructions = s.help;
+    if (auto *g = get_if<Race>(&game); g && g->screen != Race::Driving)
+      instructions = "LEFT / RIGHT    A  CONFIRM    B  BACK";
+    if (auto *g = get_if<Depths>(&game); g && g->map)
+      instructions = "CLEAR A STAGE TO OPEN THE NEXT TRAIL";
+    label(instructions, 320, 340, 1.35);
     if (mode == Pause)
       panel("PAUSED", "A RESUME    X RESTART    B MENU");
     if (mode == End)
@@ -266,6 +302,11 @@ SDL_Texture *load(const char *path) {
   auto data = stbi_load(path, &w, &h, &n, 4);
   if (!data)
     return nullptr;
+  if (string(path) == "assets/treasure.png") {
+    for (int i = 3; i < w * h * 4; i += 4)
+      if (data[i] < 215)
+        data[i] = 0;
+  }
   auto surface =
       SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, data, w * 4);
   auto t = SDL_CreateTextureFromSurface(r, surface);
@@ -274,24 +315,6 @@ SDL_Texture *load(const char *path) {
   if (t)
     SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
   return t;
-}
-bool courseTest(bool city) {
-  Course g;
-  g.city = city;
-  for (int i = 0; i < 20000 && !g.result; i++) {
-    Input k;
-    if (!g.mounted) {
-      if (g.level < 4)
-        k.b = true;
-      else
-        k.a = true;
-    }
-    float delta = g.curve(g.gate * 90) - g.lane;
-    k.dx = (delta > .03f) - (delta < -.03f);
-    k.dy = -1;
-    g.tick(k);
-  }
-  return g.result == 1 && g.freeRide;
 }
 #include "play_tests.hpp"
 bool smoke() {
@@ -308,6 +331,53 @@ bool smoke() {
     paint();
     capture("frame" + num(frame++));
   };
+  if (SDL_getenv("DEMO_RALLY")) {
+    slot = 5;
+    start();
+    change(Play);
+    auto &g = get<Race>(game);
+    for (int j = 0; j < 240; j++) {
+      Input k;
+      k.a = j == 0 || j == 155 || j == 239;
+      k.step = j == 80 || j == 180;
+      tick(k, false, false);
+      if (j % 4 == 0)
+        record();
+    }
+    g.time = 0;
+    for (int j = 0; j < 360; j++) {
+      auto &c = g.cars[0];
+      Point q = g.edge(c.segment + 5, -1.5f) - c.p;
+      Input k;
+      k.lx = clamp(Race::angle(atan2(q.x, q.z) - c.yaw) * 2.5f, -1.f, 1.f);
+      k.rt = c.speed < 25;
+      tick(k, false, false);
+      if (j % 4 == 0)
+        record();
+    }
+    slot = 4;
+    start();
+    change(Play);
+    for (int j = 0; j < 60; j++) {
+      tick({}, false, false);
+      if (j % 4 == 0)
+        record();
+    }
+    auto &d = get<Depths>(game);
+    for (int n = 0; n < 3; n++) {
+      d.enter(n);
+      for (int j = 0; j < 180; j++) {
+        Input k;
+        k.dx = 1;
+        k.a = j == 16 || j == 126;
+        k.b = j == 65;
+        tick(k, false, false);
+        if (j % 4 == 0)
+          record();
+      }
+    }
+    return true;
+  }
   if (SDL_getenv("DEMO_FEATURES")) {
     for (int i = 1; i <= 4; i++) {
       slot = i;
@@ -349,13 +419,13 @@ bool smoke() {
         if (i == 4) {
           auto &g = get<Depths>(game);
           if (j == 95) {
-            g.enter(6);
+            g.enter(1);
             g.x = 245;
             g.y = 290;
             g.vy = 0;
           }
           if (j == 180) {
-            g.enter(11);
+            g.enter(2);
             g.x = 335;
             g.y = 290;
             g.vy = 0;
@@ -404,6 +474,24 @@ bool smoke() {
         tick({}, false, false);
       paint();
       capture(num(i));
+      if (i == 5 && SDL_getenv("DEMO_CAPTURE")) {
+        auto &g = get<Race>(game);
+        g.screen = Race::Garage;
+        paint();
+        capture("garage");
+        g.screen = Race::Tracks;
+        paint();
+        capture("tracks");
+        g.start();
+        g.time = 0;
+        for (int f = 0; f < 150; f++)
+          for (int j = 0; j < 4; j++)
+            g.pilot(g.cars[j], j);
+        g.camera = g.cars[0].yaw;
+        paint();
+        capture("road");
+      }
+
       for (int j = 0; j < 100; j++) {
         Input motionInput;
         motionInput.a = j == 0 || (i == 0 && j == 48) || (i == 4 && j == 72);
@@ -436,14 +524,14 @@ bool smoke() {
         }
         if (i == 4) {
           auto &g = get<Depths>(game);
-          g.enter(6);
+          g.enter(1);
           g.x = 200;
           g.y = 290;
           g.attack = .16;
           g.cool = 0;
           paint();
           capture("tongue");
-          g.enter(11);
+          g.enter(2);
           g.attack = 0;
           g.death = .45;
           paint();
@@ -467,32 +555,28 @@ bool smoke() {
   if (chain.combo != 2 || chain.damage != 12 || chain.burst <= 0)
     return false;
   Depths pickup;
+  pickup.enter(0);
   pickup.x = 135;
   pickup.y = 232;
   pickup.tick({});
   pickup.tick({});
   if (pickup.shells != 1)
     return false;
-  pickup.bugs.clear();
-  for (int i = 0; i < 530; i++)
-    pickup.tick({.dx = 1});
-  if (pickup.room != 1)
-    return false;
+  for (int i = 0; i < 3; i++) {
+    pickup.enter(i);
+    pickup.x = pickup.end() - 5;
+    pickup.tick({});
+    if (!pickup.map || unlocked != min(i + 1, 2))
+      return false;
+  }
+  unlocked = 0;
   if (!playTests())
     return false;
-  Course c;
-  c.route = 1;
-  c.gate = 12;
-  c.hits = 9;
-  c.dist = 1080;
-  c.mounted = true;
-  c.tick({});
   Arcana a;
   a.stage = 8;
   a.foe = 1;
   a.tick({.a = true});
-  return courseTest(true) && courseTest(false) && c.result == 1 &&
-         a.result == 1;
+  return raceTest() && a.result == 1;
 }
 int main(int argc, char **argv) {
   string direct, backend;
@@ -538,7 +622,8 @@ int main(int argc, char **argv) {
     if (auto p = SDL_GetPrefPath("PangeaSuperCorp", "DemoDisk")) {
       savePath = string(p) + "profile";
       SDL_free(p);
-      ifstream(savePath) >> completed >> volume >> scan;
+      ifstream(savePath) >> completed >> volume >> scan >> unlocked;
+      unlocked = clamp(unlocked, 0, 2);
     }
   }
   window =
@@ -569,9 +654,27 @@ int main(int argc, char **argv) {
     if (effect)
       SDL_ResumeAudioStreamDevice(effect);
   }
+  for (int i = 0; i < 9; i++) {
+    auto &e = effects[i];
+    if (!SDL_LoadWAV(("assets/fx" + num(i) + ".wav").c_str(), &spec, &e.data,
+                     &e.size))
+      return 6;
+    if (!test) {
+      e.output = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                           &spec, nullptr, nullptr);
+      if (e.output)
+        SDL_ResumeAudioStreamDevice(e.output);
+    }
+  }
   wild = load("assets/wild.png");
   regions = load("assets/regions.png");
   if (!wild || !regions)
+    return 6;
+  island = load("assets/island.png");
+  treasure = load("assets/treasure.png");
+  beasts = load("assets/beasts.png");
+  stride = load("assets/stride.png");
+  if (!island || !treasure || !beasts || !stride)
     return 6;
   motion = load("assets/motion.png");
   jungle = load("assets/jungle.png");
@@ -588,6 +691,10 @@ int main(int argc, char **argv) {
     bool ok = smoke();
     SDL_DestroyAudioStream(effect);
     SDL_free(chime);
+    for (auto &e : effects) {
+      SDL_DestroyAudioStream(e.output);
+      SDL_free(e.data);
+    }
     stbi_image_free(world.tex);
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(window);
@@ -697,6 +804,12 @@ int main(int argc, char **argv) {
             keys[SDL_SCANCODE_LSHIFT] || (buttons & SDL_BUTTON_RMASK);
     k.fire = axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > .1f ||
              keys[SDL_SCANCODE_LCTRL] || (buttons & SDL_BUTTON_LMASK);
+    k.rt = max(axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),
+               keys[SDL_SCANCODE_W] ? 1.f : 0.f);
+    k.lt = max(axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+               keys[SDL_SCANCODE_S] ? 1.f : 0.f);
+    k.hand = keys[SDL_SCANCODE_SPACE] ||
+             (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST));
     int direction = k.dx ? k.dx : k.dy;
     if (direction != previous && direction)
       k.step = direction;
@@ -712,6 +825,7 @@ int main(int argc, char **argv) {
       k.step = 0;
       any = back = false;
     }
+    motor();
     sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6 ? 6
                                                                         : slot);
     color(0);
@@ -726,6 +840,10 @@ int main(int argc, char **argv) {
   SDL_CloseGamepad(pad);
   SDL_DestroyAudioStream(effect);
   SDL_free(chime);
+  for (auto &e : effects) {
+    SDL_DestroyAudioStream(e.output);
+    SDL_free(e.data);
+  }
   stbi_image_free(world.tex);
   SDL_DestroyRenderer(r);
   SDL_DestroyWindow(window);

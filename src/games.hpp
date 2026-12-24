@@ -5,6 +5,8 @@ struct Input {
   bool a = false, b = false, x = false;
   int step = 0;
   float lx = 0, ly = 0, rx = 0, ry = 0;
+  float lt = 0, rt = 0;
+  bool hand = false;
   bool use = false, aim = false, fire = false;
 };
 Point travel(Input k, float yaw) {
@@ -182,79 +184,15 @@ void sprite(int i, float x, float y, float w, float h) {
       dst{x - w / 2, y - h, w, h};
   SDL_RenderTexture(r, sprites, &src, &dst);
 }
-struct Course : Run {
-  bool city = false, mounted = false, freeRide = false;
-  int model = 0, level = 0, route = 0, gate = 1, hits = 0;
-  float steering = 0, speed = 0, dist = 0, lane = 0, energy = 100, time = 0;
-  float curve(float s) {
-    return sin(s * .017 + route) * .64 + sin(s * .031) * .22;
-  }
-  void tick(Input k) {
-    if (k.a)
-      mounted = !mounted;
-    if (!mounted) {
-      if (k.x && dist < 40)
-        model = (model + 1) % (city ? 4 : 3);
-      if (k.b && dist < 40) {
-        level = min(4, level + 1);
-        energy = 100;
-      }
-      lane = clamp(lane + k.dx * .012f, -1.f, 1.f);
-      dist = clamp(dist - k.dy * .05f, 0.f, 1080.f);
-      speed = 0;
-      return;
-    }
-    time += 1.f / 60;
-    float limit =
-        city ? 39 + model * 2 + level * 2 : 19 + level + (energy > 0 ? 7 : 0);
-    speed = clamp(speed + (-k.dy * (city ? .55f : .28f) - .09f), 0.f, limit);
-    energy = clamp(energy + (speed > 22 ? -.11f : .18f), 0.f, 100.f);
-    steering +=
-        (k.dx * (.32f - model * .018f) - steering) * (city ? .16f : .11f);
-    lane = clamp(lane + speed * sin(steering) / 360, -1.4f, 1.4f);
-    if (abs(lane) > 1)
-      speed *= .94;
-    dist += speed * cos(steering) / 60;
-    if (dist >= gate * 90) {
-      if (abs(lane - curve(gate * 90)) < .52)
-        hits++;
-      else
-        speed *= .4;
-      gate++;
-    }
-    if (gate > 12) {
-      if (hits >= 8 && (!city || time < 34 - route * 2) && !freeRide) {
-        if (++route == (city ? 3 : 2)) {
-          result = 1;
-          freeRide = true;
-        }
-      }
-      gate = 1;
-      dist = time = steering = lane = 0;
-      hits = 0;
-      mounted = false;
-      energy = 100;
-    }
-  }
-  float center(float z) {
-    return 13 * sin(z * .019f + route) + 4 * sin(z * .038f);
-  }
-  void car(Point p, int id) {
-    auto &w = world;
-    Color paints[] = {0xcddcef, 0xeb3624, 0xffbe13, 0x307aff};
-    Color c = paints[id];
-    w.block(p + Point{0, .27, 0}, 1, .52, 2, -1, c, .95);
-    w.block(p + Point{0, .79, .1}, .88, .58, 1.2, -1, 0x1c374d, .7);
-    w.block(p + Point{0, 1.37, .1}, .64, .05, .87, -1, c);
-    for (float s : {-1.f, 1.f}) {
-      for (float z : {-1.24f, 1.25f})
-        w.orb(p + Point{s * .95f, .37, z}, .18, .39, .4, 0x202030);
-      w.block(p + Point{s * .64f, .56, -2}, .27, .15, .04, -1, 0xff2814);
-      w.block(p + Point{s * .68f, .76, -1.69}, .04, .3, .07, -1, ink);
-    }
-    w.block(p + Point{0, 1.06, -1.69}, 1.09, .09, .18, -1, c);
-    w.block(p + Point{0, .35, -2}, .25, .13, .025, -1, white);
-  }
+void fx(int);
+void markComplete(int);
+int unlocked = 0;
+void save();
+#include "racing.hpp"
+struct Mount {
+  bool mounted = false;
+  int model = 0, level = 0;
+  float dist = 0, speed = 0, energy = 100;
   void horse(Point p) {
     auto &w = world;
     Color coats[] = {0xb46232, 0xf0dabb, 0x4a3032};
@@ -274,82 +212,6 @@ struct Course : Run {
     w.orb(p + Point{.09f * sin(dist), .92, -.96}, .14, .54, .13, 0x3c2420);
     if (mounted)
       w.person(p + Point{0, .93, 0}, 0x365782, 0, -1);
-  }
-  void paint() {
-    auto &w = world;
-    float X = center(dist) + lane * 6;
-    float yaw = atan((center(dist + 9) - center(dist)) / 9) + steering * .55f;
-    w.begin({X - 7 * sin(yaw), city ? 3.35f : 3.1f, dist - 7 * cos(yaw)}, yaw,
-            .23, city ? 0x3470a9 : 0x478dd1, city ? 0xf1b5a1 : 0xfff0cb, 145);
-    for (int i = int(dist / 6) - 2; i < int(dist / 6) + 25; i++) {
-      float z = i * 6, b = center(z), e = center(z + 6);
-      for (int j = -4; j <= 4; j++) {
-        float u = j * 6 - 3, v = u + 6;
-        w.quad({e + u, 0, z + 6}, {e + v, 0, z + 6}, {b + v, 0, z},
-               {b + u, 0, z}, abs(j) <= 1 ? (city ? 13 : 5) : (city ? 14 : 4));
-      }
-      for (float s : {-1.f, 1.f}) {
-        float off = s * 8.8f;
-        if (city) {
-          w.quad({e + off, .02, z + 6}, {e + off + .19f, .02, z + 6},
-                 {b + off + .19f, .02, z}, {b + off, .02, z}, -1, cyan);
-          if (i % 2 == 0) {
-            float h = 9 + abs(i * 13 + int(s) * 7) % 28;
-            for (int f = 0; f < h; f += 7)
-              w.block({b + s * 17, float(f), z}, 5, 7, 5, 12);
-            if (i % 4 == 0)
-              w.block({b + s * 11.8f, 4, z}, .22, 6, 3, 15);
-          }
-          if (i % 3 == 0) {
-            w.block({b + s * 10, 0, z}, .08, 6, .08, -1, ink);
-            w.block({b + s * 9, 6, z}, 1.1, .1, .15, -1, white);
-          }
-        } else {
-          w.tree({b + s * (12 + abs(i % 5)), 0, z});
-          w.block({b + s * 10, 0, z}, .12, 1.32, .13, 6);
-          w.quad({b + s * 10, 1, z}, {e + s * 10, 1, z + 6},
-                 {e + s * 10, .78, z + 6}, {b + s * 10, .78, z}, 6);
-          if (i % 5 == 0)
-            w.orb({b + s * 32, 0, z}, 15, 7 + abs(i % 8), 18, 0x7d983b);
-        }
-      }
-    }
-    for (int i = gate; i <= 12; i++) {
-      float z = i * 90;
-      if (z - dist > 145)
-        break;
-      float x = center(z) + curve(z) * 6;
-      for (float s : {-1.f, 1.f})
-        w.block({x + s * 3.12f, 0, z}, .15, 4, .16, -1, gold);
-      w.block({x, 4, z}, 3.3, .49, .24, city ? 15 : 6);
-    }
-    Point p{X, 0, dist};
-    if (city) {
-      car(p, model);
-      for (int i = 0; i < 3; i++) {
-        float z = time * (30 + i * 3 + route) + 12 - dist;
-        if (z > -4 && z < 120)
-          car({center(dist + z) + (i - 1) * 4, 0, dist + z}, (i + 1) % 4);
-      }
-    } else
-      horse(p);
-    if (!mounted)
-      w.person(p + Point{-1.72, 0, 0}, 0x385485, 0, -1);
-    w.present();
-    box(10, 31, 190, 49, ink, 190);
-    label("GATES " + num(hits) + "/8    " + num(time) + " SEC", 105, 38, 1.35);
-    label(city ? "TUNE " + num(level) : "STAMINA " + num(energy), 105, 60, 1.45,
-          gold);
-    label(num(speed * 3.6) + " KM/H", 560, 296, 2);
-    if (mounted) {
-      box(230, 32, 180, 24, ink, 182);
-      label(freeRide ? "FREE RIDE"
-                     : ("COURSE " + num(route + 1) +
-                        (city ? " / " + num(34 - route * 2) + " SEC" : "")),
-            320, 39, 1.3, gold);
-    }
-    if (!mounted)
-      label("A   " + string(city ? "DRIVE" : "MOUNT"), 320, 302, 1.8, gold);
   }
 };
 #include "depths.hpp"

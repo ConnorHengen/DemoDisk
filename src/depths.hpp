@@ -1,90 +1,166 @@
 #pragma once
+SDL_Texture *island, *treasure, *beasts, *stride;
 SDL_Texture *wild, *regions;
 void pickupSound();
 struct Depths : Run {
   int room = 0, hp = 8, jumps = 0, dir = 1, shells = 0, standing = -1;
   float x = 35, y = 290, vy = 0, cool = 0, attack = 0, death = 0;
-  unsigned cleared = 0, loot[15] = {};
-  bool moving = false, map = false;
+  static constexpr int count = 32;
+  unsigned loot = 0;
+  bool moving = false, map = true, shield = false;
+  float wings = 0, checkpoint = 35, landed = 0;
+  int selected = unlocked;
+  string names[3] = {"CANOPY RUN", "ECHO CAVERN", "SUNFALL RUINS"};
+  float end() const { return 5280 + room * 528; }
+  bool gap(int i) const {
+    if (i % 15 == 0 || i < 6 || i * 88 > end() - 250)
+      return false;
+    return (i + room * 3) % (12 - room) == 6;
+  }
+  int item(int i) const {
+    return i % 8 == 3 ? 1 : i % 8 == 5 ? 2 : i % 8 == 7 ? 3 : 0;
+  }
+  float trapY(int i) const {
+    return 170 + 104 * sin(elapsed * (2.7f + room * .4f) + i);
+  }
+  void hurt() {
+    if (cool > 0 || death > 0)
+      return;
+    fx(3);
+    cool = 1.35;
+    if (shield)
+      shield = false;
+    else if (--hp == 0)
+      death = .001f;
+  }
   struct Bug {
     int type, hp;
     float x, y, origin, phase;
   };
   vector<Bug> bugs;
-  float cracks[9] = {};
-  Depths() { enter(0); }
+  float cracks[count] = {};
   void enter(int n) {
-    room = n;
+    room = selected = n;
     standing = -1;
     bugs.clear();
-    fill_n(cracks, 9, 0);
-    if (cleared >> n & 1)
-      return;
-    for (int i = 0; i < 4; i++) {
-      float a = 335 + 350 * i;
-      int t = (i + n) % 3;
-      bugs.push_back({t, (i == 3 && (n == 7 || n == 14)) ? 5 : 1, a,
-                      t == 1 ? 206.f : 290.f, a, i * .56f});
+    map = false;
+    x = checkpoint = 35;
+    y = 290;
+    vy = cool = attack = death = wings = landed = 0;
+    loot = 0;
+    hp = 8;
+    shield = false;
+    jumps = shells = 0;
+    fill_n(cracks, count, 0);
+    for (int i = 0; i < 13 + room; i++) {
+      float a = 335 + i * (370 + room * 14);
+      if (gap(round(a / 88)))
+        a += 105;
+      int t = room == 0 ? i % 3 : 3 + (room - 1) * 2 + i % 2;
+      bugs.push_back({t, i == 12 + room ? 3 : 1, a,
+                      (t == 1 || t == 3) ? 206.f : 290.f, a, i * .37f});
     }
   }
   int kind(int i) { return (i + room) % 4; }
   float px(int i, float t) {
-    return 135 + i * 158 + (kind(i) == 1 ? 42 * sin(t * 2 + i) : 0);
+    return 135 + i * (158 + room * 16) +
+           (kind(i) == 1 ? 42 * sin(t * 2 + i) : 0);
   }
-  float py(int i) { return 232 - i % 3 * 32; }
+  float py(int i) { return 232 - (i * (room + 1) + i / 4) % 3 * 32; }
   float reach() {
-    return (room >= 8 ? 170 : 118) * sin(3.14159f * attack / .32f);
+    return (room >= 2 ? 170 : 118) * sin(3.14159f * attack / .32f);
   }
   void tick(Input k) {
-    if (death > 0) {
-      death += 1.f / 60;
-      if (death >= 1.1)
-        result = -1;
+    if (map) {
+      selected = clamp(selected + k.step, 0, unlocked);
+      if (k.a)
+        enter(selected);
       return;
     }
-    if (k.x)
-      map = !map;
-    if (map)
+    if (death > 0) {
+      death += 1.f / 60;
+      if (death >= 1.1) {
+        x = checkpoint;
+        y = 290;
+        vy = death = attack = 0;
+        standing = -1;
+        jumps = 0;
+        hp = 8;
+        cool = 1.6;
+        shield = false;
+        wings = 0;
+      }
       return;
+    }
+    if (k.x) {
+      map = true;
+      return;
+    }
+    wings = max(0.f, wings - 1.f / 60);
+    landed = max(0.f, landed - .01667f);
     moving = k.dx != 0;
     if (moving)
       dir = k.dx;
     if (standing >= 0)
       x += px(standing, elapsed) - px(standing, elapsed - 1.f / 60);
-    x += k.dx * (room >= 10 ? 4 : 3);
-    if (k.a && jumps < (room >= 4 ? 2 : 1)) {
+    x += k.dx * (wings > 0 ? 4.5f : 3.3f);
+    if (k.a && jumps < (wings > 0 ? 3 : 2)) {
       vy = -8;
+      fx(0);
       jumps++;
     }
     float old = y;
     vy += .32;
     y += vy;
     standing = -1;
-    bool pit = room > 0 && ((x > 486 && x < 570) || (x > 1102 && x < 1186));
+    bool pit = gap(round(x / 88));
     if (y >= 290 && !pit && old <= 290) {
+      if (vy > 3)
+        landed = .12;
       y = 290;
       vy = 0;
       jumps = 0;
     }
-    if (y > 385) {
-      if (--hp <= 0) {
-        death = .001;
-        y = 290;
-        return;
+    if (y > 356) {
+      hp = 0;
+      death = .001;
+      fx(3);
+      return;
+    }
+    for (int i = 1; i < 4; i++) {
+      float post = 1320 * i;
+      if (abs(x - post) < 20 && y <= 290 && checkpoint < post) {
+        checkpoint = post;
+        fx(4);
       }
-      x = x > 1000 ? 1040 : 440;
-      y = 290;
-      vy = 0;
-      cool = 1;
-      jumps = 0;
     }
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 9 + room; i++) {
+      float u = 741 + i * 483 + room * 34;
+      if (i % 2 == 0) {
+        if (abs(x - u) < 23 && y > 266)
+          hurt();
+      } else if (abs(x - u) < 38 && abs(y - 31 - trapY(i)) < 46)
+        hurt();
+    }
+    for (int i = 0; i < count; i++) {
       float h = py(i), dx = x - px(i, elapsed);
-      if (!(loot[room] >> i & 1) && hypot(dx, y - h) < 36) {
-        loot[room] |= 1 << i;
+      if (!(loot >> i & 1) && hypot(dx, y - h) < 36) {
+        loot |= 1u << i;
         pickupSound();
-        if (++shells % 5 == 0)
-          hp = min(8, hp + 1);
+        switch (item(i)) {
+        case 1:
+          hp = min(8, hp + 3);
+          break;
+        case 2:
+          wings = 9;
+          break;
+        case 3:
+          shield = true;
+          break;
+        default:
+          if (++shells % 5 == 0)
+            hp = min(8, hp + 1);
+        }
       }
       if (cracks[i] > 0) {
         cracks[i] += .01667;
@@ -99,18 +175,23 @@ struct Depths : Run {
       jumps = 0;
       if (kind(i) == 2) {
         vy = -11;
+        fx(0);
         standing = -1;
       }
-      if (kind(i) == 3 && cracks[i] == 0)
+      if (kind(i) == 3 && cracks[i] == 0) {
         cracks[i] = .01;
+        fx(5);
+      }
     }
     cool -= .01667f;
     attack = max(0.f, attack - 1.f / 60);
-    if (k.b && attack == 0)
+    if (k.b && attack == 0) {
       attack = .32;
-    bool alive = false;
+      fx(1);
+    }
+
     for (auto &b : bugs)
-      if (b.hp) {
+      if (b.hp && abs(b.x - x) < 560) {
         float side = x > b.x ? 1 : -1;
         b.phase = fmod(b.phase + .01667f, 2.6f);
         float top = b.y - (b.hp > 1 ? 80 : 49);
@@ -118,6 +199,7 @@ struct Depths : Run {
         float dx = (b.x - x) * dir;
         if (stomp || (attack > 0 && dx >= -8 && dx < reach() + 23 &&
                       abs(y - b.y) < 45)) {
+          fx(2);
           if (stomp) {
             vy = -8.6;
             y = top;
@@ -129,56 +211,58 @@ struct Depths : Run {
           b.x += dir * 40;
           cool = .35;
         }
-        alive = true;
+
         if (b.phase < 1.6)
           b.x += clamp(b.origin - b.x, -.65f, .65f);
         if (b.phase > 2.05)
-          b.x += side * (b.type == 0 ? 4.4f : b.type == 1 ? 3.3f : 2.f);
-        b.x = clamp(b.x, 35.f, 1565.f);
-        if (b.type == 1)
+          b.x += side * (b.type == 0   ? 4.4f
+                         : b.type == 1 ? 3.3f
+                         : b.type == 6 ? 6.f
+                                       : 2.f);
+        b.x = clamp(b.x, 35.f, end() - 55);
+        if (b.type == 1 || b.type == 3)
           b.y = 201 + 12 * sin(elapsed * 4) +
                 76 * max(0.f, 1 - abs(b.phase - 2.33f) * 3.5f);
+        if (b.type == 5)
+          b.y = 290 - 84 * max(0.f, sin(b.phase * 4));
+        if (b.type == 4)
+          b.y = 238 + 50 * cos(b.phase * 3);
         if (cool <= 0 &&
             abs(x - b.x) < (b.type == 2 && b.phase > 2 ? 55 : 28) &&
             abs(y - b.y) < 44) {
-          hp--;
-          cool = 1;
+          hurt();
           x -= side * 24;
-          if (!hp) {
-            death = .001f;
-            return;
-          }
         }
       }
-    if (!alive) {
-      cleared |= 1 << room;
-      if (room == 14) {
-        result = 1;
-        return;
-      }
+    x = clamp(x, 20.f, end());
+    if (x >= end() - 8 && death == 0) {
+      fx(4);
+      unlocked = max(unlocked, min(2, room + 1));
+      selected = min(2, room + 1);
+      map = true;
+      if (room == 2)
+        markComplete(4);
+      else
+        save();
     }
-    if (x > 1580 && !alive) {
-      enter(room + 1);
-      x = 30;
-    }
-    if (x < 20 && room) {
-      enter(room - 1);
-      x = 1570;
-    }
-    x = clamp(x, 20.f, 1580.f);
   }
   void paint() {
-    float cam = clamp(x - 260, 0.f, 960.f);
-    SDL_FRect bg{-cam * .25f, -42, 880, 495};
-    if (room < 5)
-      SDL_RenderTexture(r, jungle, nullptr, &bg);
-    else {
-      SDL_FRect src{0, room < 10 ? 0.f : regions->h * .51f, float(regions->w),
-                    regions->h * .49f};
-      SDL_FRect wide{-cam * .61f, -18, 1250, 390};
-      SDL_RenderTexture(r, regions, &src, &wide);
+    float cam = clamp(x - 260, 0.f, end() - 640);
+    if (!map) {
+      SDL_FRect bg{-cam * .25f, -42, 880, 495};
+      float offset = fmod(cam * .32f, 900.f);
+      for (int i = 0; i < 2; i++) {
+        bg.x = i * 900 - offset;
+        bg.w = 901;
+        SDL_FRect src{0, room == 1 ? 0.f : regions->h * .51f, float(regions->w),
+                      regions->h * .49f};
+        SDL_RenderTextureRotated(
+            r, room ? regions : jungle, room ? &src : nullptr, &bg, 0, nullptr,
+            (i + int(cam * .32f / 900)) % 2 ? SDL_FLIP_HORIZONTAL
+                                            : SDL_FLIP_NONE);
+      }
     }
-    for (int i = 0; i < 15; i++)
+    for (int i = 0; i < 45; i++)
       sprite(15, i * 100 - cam * .55f, 321, 155, 134);
     auto frame = [](SDL_Texture *tex, int f, float x, float y, float size,
                     bool flip = false, float width = 0) {
@@ -190,33 +274,78 @@ struct Depths : Run {
       SDL_RenderTextureRotated(r, tex, &src, &dst, 0, nullptr,
                                flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     };
-    int cycle = int(elapsed * 10) % 4;
-    for (int i = 0; i < 20; i++) {
-      if (room && (i == 6 || i == 13))
+    int cycle = int(elapsed * 10) % 4, spin = int(elapsed * 14) % 8;
+    if (map) {
+      SDL_RenderTexture(r, island, nullptr, nullptr);
+      float xs[] = {108, 277, 521}, ys[] = {185, 178, 124};
+      for (int i = 0; i < 3; i++) {
+        frame(treasure, 15, xs[i], ys[i] + 29, 66);
+        oval(xs[i], ys[i] - 4, 21, 21, ink);
+        label(i <= unlocked ? num(i + 1) : "X", xs[i], ys[i] - 12, 2,
+              i <= unlocked ? gold : white);
+      }
+      frame(wild, 0, xs[selected], ys[selected] - 24 + 4 * sin(elapsed * 4),
+            63);
+      box(0, 259, 640, 72, ink, 202);
+      label(names[selected], 320, 270, 2.5, gold);
+      label("LEFT / RIGHT    A   ENTER STAGE", 320, 308);
+      return;
+    }
+    for (int i = int(cam / 88); i < cam / 88 + 9; i++) {
+      if (gap(i))
         continue;
       frame(wild, 12, i * 88 - cam, 379, 101, false, 104);
     }
-    for (int i = 0; i < 9; i++) {
+    for (int i = 1; i <= 4; i++)
+      frame(treasure, 14, (i == 4 ? end() - 45 : 1320 * i) - cam, 290,
+            i == 4 ? 92 : 56);
+    for (int i = 0; i < 9 + room; i++) {
+      float z = 741 + i * 483 + room * 34 - cam;
+      if (i % 2 == 0)
+        frame(treasure, 12, z, 295, 45);
+      else {
+        float h = trapY(i);
+        line(z, 23, z, h, ink);
+        frame(treasure, 13, z, h + 30, 66);
+      }
+    }
+    for (int i = 0; i < count; i++) {
       float u = px(i, elapsed) - cam, h = py(i);
+      if (u < -70 || u > 710)
+        continue;
       if (cracks[i] < .52)
         frame(wild, 12 + kind(i),
               u + (cracks[i] > 0 ? sin(elapsed * 63) * 3 : 0), h + 47, 53,
               false, 113);
-      if (!(loot[room] >> i & 1))
-        frame(motion, 12 + cycle, u, h - 7 + 5 * sin(elapsed * 4 + i), 31);
+      if (!(loot >> i & 1)) {
+        int t = item(i);
+        frame(t          ? treasure
+              : spin % 2 ? stride
+                         : motion,
+              t ? (t - 1) * 4 + cycle : 12 + spin / 2, u,
+              h - 7 + 5 * sin(elapsed * 4 + i), 33);
+      }
     }
     for (auto b : bugs)
-      if (b.hp) {
+      if (b.hp && abs(b.x - x) < 550) {
         bool flip = b.x > x;
-        frame(b.type ? wild : motion,
-              b.type ? 8 + (b.type - 1) * 2 +
-                           (b.type == 2 ? int(b.phase > 2) : cycle % 2)
-                     : 8 + cycle,
-              b.x - cam, b.y, b.hp > 1 ? 98 : 63, flip);
+        if (b.type >= 3)
+          frame(beasts, (b.type - 3) * 4 + cycle, b.x - cam, b.y,
+                b.hp > 1 ? 97 : 67, flip);
+        else
+          frame(b.type     ? wild
+                : spin % 2 ? stride
+                           : motion,
+                b.type ? 8 + (b.type - 1) * 2 +
+                             (b.type == 2 ? int(b.phase > 2) : cycle % 2)
+                       : 8 + spin / 2,
+                b.x - cam, b.y, b.hp > 1 ? 98 : 63, flip);
         if (b.phase > 1.6 && b.phase < 2.05)
           label("!", b.x - cam, b.y - 79, 2, gold);
       }
     float u = x - cam;
+    if (shield)
+      frame(treasure, 8 + cycle, u, y + 8, 88);
     if (death > 0)
       frame(wild, 4 + min(3, int(death * 4)), u,
             y - 30 * sin(min(1.f, death) * 3.14f), 74, dir < 0);
@@ -232,25 +361,30 @@ struct Depths : Run {
         frame(wild, fmod(elapsed, 2.4f) < .17f ? 1 : 0, u, y,
               72 + 2 * sin(elapsed * 4), dir < 0);
       else
-        frame(motion, vy < 0 ? 5 : vy > 0 ? 6 : cycle, u, y, 70, dir < 0);
+        frame(vy != 0 || landed > 0 || spin % 2 ? stride : motion,
+              vy < -4      ? 4
+              : vy < 0     ? 5
+              : vy > 0     ? 6
+              : landed > 0 ? 7
+                           : spin / 2,
+              u, y, 70, dir < 0);
     }
-    for (int i = 0; i < 20; i++)
+    for (int i = 0; i < 75; i++)
       sprite(15, i * 107 - cam * 1.23f, 408, 166, 105);
-    box(8, 32, 252, 42, ink, 180);
-    frame(motion, 12 + cycle, 30, 70, 34);
-    label(num(shells) + "    LIFE " + num(hp) + "    " + num(room + 1) + "/15",
-          143, 46, 1.65, gold);
-    if (x > 1350)
-      label(cleared >> room & 1 ? "EXIT RIGHT" : "CLEAR THE NEST", 490, 57, 1.5,
-            gold);
-    if (map) {
-      box(50, 110, 540, 110, ink);
-      for (int i = 0; i < 15; i++)
-        box(65 + i * 34, 145, 30, 20,
-            i == room          ? gold
-            : cleared >> i & 1 ? cyan
-                               : 0x454550);
-      label("05 DOUBLE JUMP    09 REACH    11 SPEED", 320, 187);
+    box(16, 37, 229, 38, ink, 190);
+    frame(treasure, 15, 36, 82, 55);
+    frame(motion, 12 + cycle, 36, 72, 34);
+    label(num(shells), 78, 48, 1.9, gold);
+    for (int i = 0; i < hp; i++)
+      frame(treasure, 0, 104 + i * 17, 66, 20);
+    if (wings > 0) {
+      frame(treasure, 4 + cycle, 271, 75, 39);
+      label(num(ceil(wings)), 300, 48, 1.6, gold);
     }
+    box(416, 47, 194, 7, ink);
+    box(417, 48, 192 * x / end(), 5, gold);
+    frame(wild, 0, 417 + 192 * x / end(), 68, 33);
+    if (death > 0)
+      label("BACK TO CHECKPOINT", 320, 141, 2, gold);
   }
 };
