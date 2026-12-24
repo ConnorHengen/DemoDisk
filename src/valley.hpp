@@ -2,6 +2,14 @@
 struct Valley : Run {
   bool riding = false, started = false, won = false;
   Mount mount;
+  bool stable = false, training = false;
+  int jumpsMade = 0;
+  float hoof = 0, sprint = 0, carrots[8] = {}, swing = 0;
+  Point food[8] = {{0, 0, 7}, {-9, 0, 17},  {-26, 0, 10}, {-20, 0, -14},
+                   {8, 0, 0}, {22, 0, -11}, {34, 0, 5},   {25, 0, 26}};
+  Point hurdles[3] = {{5, 0, 12}, {5, 0, 22}, {5, 0, 32}};
+  bool atStable() const { return distance(p, {-9, 0, 4}) < 2.8; }
+
   Point p{}, horse{1, 0, 1}, guide{-1, 0, 2}, merchant{12, 0, 6}, foe{};
   float yaw = 0, pitch = .28, facing = 0, horseYaw = 0, step = 0, hit = 0,
         cool = 0, clock = 0, jump = 0, vy = 0;
@@ -23,6 +31,8 @@ struct Valley : Run {
   }
   Point ground(Point q) const { return {q.x, land(q.x, q.z), q.z}; }
   Point target() const {
+    if (training)
+      return hurdles[jumpsMade];
     if (won)
       return guide;
     if (!started)
@@ -42,14 +52,17 @@ struct Valley : Run {
     display = 2;
   }
   string prompt() const {
+    if (riding && atStable())
+      return "Y   ENTER STABLE";
     if (display > 0)
       return note;
     if (riding) {
       if (!mount.mounted && distance(p, horse) < 3)
         return "A MOUNT   B GROOM   X COAT";
       if (mount.mounted && distance(p, guide) < 3 && !started && !won)
-        return "Y START TRIAL";
-      return mount.mounted ? "A JUMP    Y DISMOUNT" : "FIND YOUR HORSE";
+        return "Y CIRCUIT   X HURDLES";
+      return mount.mounted ? "A JUMP    B SPRINT    Y DISMOUNT"
+                           : "FIND YOUR HORSE";
     }
     if (distance(p, merchant) < 3)
       return "Y TRADE ONE COIN FOR TONIC";
@@ -57,7 +70,8 @@ struct Valley : Run {
       return started ? "Y REST AT CAMP" : "Y TALK TO GARDENER";
     if (!enemy && started && !won && distance(p, target()) < 3)
       return "Y BREAK SEAL";
-    return enemy ? "A STRIKE   B SPELL" : "FOLLOW THE GOLD MARKER";
+    return enemy ? "A STRIKE   B SPELL   RB JUMP"
+                 : "A STRIKE   B SPELL   RB JUMP";
   }
   void tick(Input k) {
     yaw += k.rx * .049f;
@@ -65,12 +79,57 @@ struct Valley : Run {
     display -= .01667f;
     hit -= .01667f;
     cool -= .01667f;
+    swing = max(0.f, swing - .01667f);
+    if (stable) {
+      if (k.x)
+        mount.model = (mount.model + 1) % 3;
+      if (k.b) {
+        mount.energy = 100;
+        mount.level = min(4, mount.level + 1);
+        fx(11);
+        tell("FED AND RESTED");
+      }
+      if (k.use || k.a) {
+        stable = false;
+        fx(12);
+        p = {-9, 0, 3};
+        horse = {-7.5, 0, 3};
+      }
+      return;
+    }
+    if (riding && atStable() && k.use) {
+      mount.mounted = false;
+      stable = true;
+      display = 0;
+      training = false;
+      started = false;
+      jump = vy = 0;
+      mount.speed = 0;
+      fx(12);
+      return;
+    }
+    sprint = max(0.f, sprint - .01667f);
+    if (mount.mounted && k.b && mount.energy >= 18 && sprint == 0) {
+      sprint = 1.5;
+      mount.energy -= 18;
+      fx(10);
+    }
+    if (!riding) {
+      if (k.action && jump == 0) {
+        vy = .16;
+        fx(16);
+      }
+      jump = max(0.f, jump + vy);
+      vy = jump > 0 ? vy - .012f : 0;
+    }
     Point delta = travel(k, yaw);
     float strength = hypot(delta.x, delta.z);
     if (strength > .01)
       facing = atan2(delta.x, delta.z);
     float speed =
-        mount.mounted ? (mount.energy > 0 ? 10 + mount.level : 5) : 4.8f;
+        mount.mounted
+            ? (mount.energy > 0 ? (sprint > 0 ? 17 : 8) + mount.level : 5)
+            : 4.8f;
     Point next = p + delta * (speed / 60);
     if (clear({next.x, 0, p.z}))
       p.x = next.x;
@@ -78,6 +137,15 @@ struct Valley : Run {
       p.z = next.z;
     step += strength * .2f;
     if (riding) {
+      for (int i = 0; i < 8; i++) {
+        carrots[i] -= .01667f;
+        if (carrots[i] <= 0 && distance(p, food[i]) < 1.6) {
+          mount.energy = min(100.f, mount.energy + 28);
+          carrots[i] = 15;
+          fx(11);
+          tell("CARROT   +28 ENERGY");
+        }
+      }
       bool near = distance(p, horse) < 3;
       if (!mount.mounted) {
         if (near && k.b) {
@@ -89,28 +157,57 @@ struct Valley : Run {
           mount.model = (mount.model + 1) % 3;
         if (near && (k.a || k.use)) {
           mount.mounted = true;
+          fx(10);
           p = horse;
           facing = horseYaw;
         }
       } else {
         mount.speed = speed * strength;
         mount.dist += mount.speed / 60;
+        hoof -= .01667;
+        if (hoof <= 0 && mount.speed > .6) {
+          fx(9);
+          hoof = clamp(3.5f / mount.speed, .22f, .6f);
+        }
+        if (k.x && distance(p, guide) < 3 && !started) {
+          training = true;
+          jumpsMade = 0;
+          clock = 0;
+          tell("JUMP THREE RAILS");
+        }
+        if (training) {
+          clock += .01667f;
+          if (clock > 50) {
+            training = false;
+            tell("TIME UP");
+          } else if (distance(p, hurdles[jumpsMade]) < 1.6 && jump > .64) {
+            fx(4);
+            if (++jumpsMade == 3) {
+              training = false;
+              mount.level = 4;
+              tell("GOLD CUP   MAX TRUST");
+            }
+          }
+        }
         mount.energy =
             clamp(mount.energy + (strength > .75 ? -.046f : .17f), 0.f, 100.f);
         horse = p;
         horseYaw = facing;
-        if (k.a && jump == 0)
+        if (k.a && jump == 0) {
           vy = .185;
+          fx(16);
+        }
         jump = max(0.f, jump + vy);
         vy = jump > 0 ? vy - .012f : 0;
         if (k.use && jump == 0) {
-          if (!started && !won && distance(p, guide) < 3) {
+          if (!started && !training && !won && distance(p, guide) < 3) {
             started = true;
             clock = 0;
             tell("RIDE THROUGH FIVE ARCHES");
           } else {
             mount.mounted = false;
             mount.speed = 0;
+            training = false;
             if (clear(p + Point{-1.5, 0, 0}))
               p.x -= 1.5;
           }
@@ -156,21 +253,31 @@ struct Valley : Run {
         tell(stage == 5 ? "THE ROOT KING" : "GUARDIAN AWAKENS");
       }
     }
-    if (!enemy)
+    bool strike = (k.a || k.fire) && hit <= 0;
+    bool cast = k.b && mp && hit <= 0;
+    if (strike || cast) {
+      swing = .36;
+      fx(cast ? 15 : 13);
+    }
+    if (!enemy) {
+      if (strike || cast)
+        hit = .35;
       return;
+    }
     float d = distance(p, foe);
     if (d > 1.35) {
       Point q = foe + (p - foe) * ((.035f + stage * .006f) / d);
       if (clear(q))
         foe = q;
-    } else if (cool <= 0) {
+    } else if (cool <= 0 && jump < .5) {
       hp -= 6 + stage;
       cool = .9;
       if (hp <= 0)
         result = -1;
     }
     if (hit <= 0) {
-      if (k.a && d < 3 + weapon * .45f) {
+      if (strike && d < 3 + weapon * .45f) {
+        fx(14);
         enemy -= weapon == 1 ? 20 : 10;
         hit = weapon == 1 ? .55 : .29;
       } else if (k.b && mp && d < 12) {
@@ -183,6 +290,8 @@ struct Valley : Run {
           cool = 2;
       }
     }
+    if ((strike || cast) && hit <= 0)
+      hit = .35f;
     if (enemy <= 0) {
       enemy = 0;
       coins++;
@@ -195,6 +304,24 @@ struct Valley : Run {
   }
   void paint() {
     auto &w = world;
+    if (stable) {
+      w.begin({0, 2.2, -5}, 0, .19, ink, 0x754630, 22);
+      w.block({0, -.2, 0}, 6, .2, 6, 6);
+      w.block({0, 0, 4}, 6, 5, .1, 6);
+      for (float side : {-1.f, 1.f}) {
+        w.block({side * 4, 0, 0}, .1, 5, 5, 6);
+        w.block({side * 2, 0, 0}, .12, 1, 3, 6);
+      }
+      w.pose({}, 1.05f);
+      mount.horse({});
+      w.pose({}, 0);
+      w.present();
+      box(0, 254, 640, 75, ink, 225);
+      icon(2, 75, 289, 54);
+      label(display > 0 ? note : "WILLOW STABLE", 320, 265, 2.2, gold);
+      label("B FEED   X COAT   Y LEAVE", 320, 302);
+      return;
+    }
     Point origin = ground(p) + Point{0, mount.mounted ? 1.7f : 1.2f, 0};
     Point back{-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)};
     float length = mount.mounted ? 7 : 5;
@@ -234,6 +361,20 @@ struct Valley : Run {
     }
     w.person(ground(guide), 0x39874e, 0, -1);
     if (riding) {
+      for (int i = 0; i < 8; i++)
+        if (carrots[i] <= 0) {
+          Point q =
+              ground(food[i]) + Point{0, .86f + .12f * sin(elapsed * 4), 0};
+          w.block(q - Point{0, .5, 0}, .06, .55, .06, -1, 0xff8613, 3.5);
+          w.orb(q + Point{0, .16, 0}, .17, .22, .14, 0x72e637);
+        }
+      for (int i = 0; i < 3; i++) {
+        Point q = ground(hurdles[i]);
+        for (float s : {-1.f, 1.f})
+          w.block(q + Point{s * 2, -.3, 0}, .11, 1.65, .11, 6);
+        w.block(q + Point{0, .77, 0}, 2, .15, .1, -1,
+                training && i == jumpsMade ? gold : 0xb84b26);
+      }
       w.pose(ground(horse) + Point{0, jump, 0}, horseYaw);
       mount.horse({});
       w.pose({}, 0);
@@ -266,26 +407,50 @@ struct Valley : Run {
                 .08, .08, .08, gold);
     }
     if (!mount.mounted) {
-      w.pose(ground(p), facing);
+      w.pose(ground(p) + Point{0, jump + .025f * sin(elapsed * 4), 0}, facing);
       w.person({}, riding ? 0x365782 : 0x7393bb, .15 * sin(step),
-               riding ? -1 : 0);
+               riding ? -1 : sin(swing * 8.72f));
       w.pose({}, 0);
     }
     Point goal = target();
-    if (riding && !started && mount.mounted)
+    if (riding && !started && !training && mount.mounted)
       goal = guide;
     w.orb(ground(goal) + Point{0, 2.8f + .17f * sin(elapsed * 4), 0}, .22, .34,
           .22, gold);
     w.present();
-    box(0, 26, 640, 28, ink, 195);
-    string weapons[] = {"RAPIER", "AXE", "STAFF"};
-    label(riding ? ("TRUST " + num(mount.level) + "   STAMINA " +
-                    num(mount.energy) + "   GATES " + num(stage) + " / 10   " +
-                    num(clock) + " S")
-                 : ("HP " + num(hp) + "   MP " + num(mp) + "   " +
-                    weapons[weapon] + "   COINS " + num(coins) + "   " +
-                    (enemy ? "FOE " + num(enemy) : "SEALS " + num(stage))),
-          320, 34, 1.45);
+    if (riding) {
+      box(9, 32, 248, 44, 0x342418, 195);
+      for (int i = 0; i < 5; i++) {
+        if (mount.energy > i * 20)
+          icon(0, 30 + 34 * i, 53, 36);
+        else
+          oval(30 + 34 * i, 53, 6, 6, ink);
+      }
+      icon(1, 201, 54, 34);
+      label(num(mount.level), 235, 46, 1.7, gold);
+      if (training || started) {
+        icon(3, 316, 55, 40);
+        label((training ? num(jumpsMade) + "/3" : num(stage) + "/10") + "   " +
+                  num(clock) + " S",
+              403, 47, 1.6);
+      } else
+        label("STABLE   /   WEST", 368, 48, 1.5, gold);
+    } else {
+      box(10, 31, 212, 63, 0x211629, 219);
+      for (int i = 0; i < 2; i++) {
+        icon(4 + i, 31, 48 + i * 29, 29);
+        box(50, 41 + i * 29, 155, 12, 0x544439);
+        box(52, 43 + i * 29, 151 * (i ? min(6, mp) / 6.f : hp / 100.f), 8,
+            i ? 0x429aff : 0xef4445);
+      }
+      icon(6, 258, 48, 29);
+      label(num(coins), 286, 42, 1.5, gold);
+      string weapons[] = {"RAPIER", "AXE", "STAFF"};
+      icon(7, 54, 262, 46);
+      label(weapons[weapon], 111, 258, 1.5, gold);
+      label(enemy ? "GUARDIAN " + num(enemy) : "SEALS " + num(stage) + "/6",
+            392, 47, 1.55, gold);
+    }
     oval(581, 113, 43, 43, ink);
     Point diff = goal - p;
     float scale = min(1.f, 37 / max(1.f, distance(goal, p)));

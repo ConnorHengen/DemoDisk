@@ -106,7 +106,7 @@ struct Depths : Run {
     x += k.dx * (wings > 0 ? 4.5f : 3.3f);
     if (k.a && jumps < (wings > 0 ? 3 : 2)) {
       vy = -8;
-      fx(0);
+      fx(jumps ? 21 : 0);
       jumps++;
     }
     float old = y;
@@ -115,8 +115,10 @@ struct Depths : Run {
     standing = -1;
     bool pit = gap(round(x / 88));
     if (y >= 290 && !pit && old <= 290) {
-      if (vy > 3)
+      if (vy > 3) {
         landed = .12;
+        fx(22);
+      }
       y = 290;
       vy = 0;
       jumps = 0;
@@ -169,13 +171,15 @@ struct Depths : Run {
       }
       if (cracks[i] > .52 || abs(dx) > 53 || old > h || y < h)
         continue;
+      if (vy > 3)
+        fx(22);
       y = h;
       vy = 0;
       standing = i;
       jumps = 0;
       if (kind(i) == 2) {
         vy = -11;
-        fx(0);
+        fx(jumps ? 21 : 0);
         standing = -1;
       }
       if (kind(i) == 3 && cracks[i] == 0) {
@@ -193,6 +197,8 @@ struct Depths : Run {
     for (auto &b : bugs)
       if (b.hp && abs(b.x - x) < 560) {
         float side = x > b.x ? 1 : -1;
+        if (b.phase < 2.05f && b.phase + .01667f >= 2.05f && abs(x - b.x) < 250)
+          fx(17 + b.type % 4);
         b.phase = fmod(b.phase + .01667f, 2.6f);
         float top = b.y - (b.hp > 1 ? 80 : 49);
         bool stomp = vy > 0 && old <= top + 4 && y >= top && abs(x - b.x) < 32;
@@ -266,11 +272,30 @@ struct Depths : Run {
       sprite(15, i * 100 - cam * .55f, 321, 155, 134);
     auto frame = [](SDL_Texture *tex, int f, float x, float y, float size,
                     bool flip = false, float width = 0) {
-      float w = tex->w / 4.f, h = tex->h / 4.f;
+      int cols = tex == idle ? 2 : 4;
+      float w = tex->w / float(cols), h = tex->h / float(cols);
       if (!width)
         width = size;
-      SDL_FRect src{(f % 4) * w + 2, (f / 4) * h + 2, w - 4, h - 4},
-          dst{x - width / 2, y - size, width, size};
+      // Align the visible sole or the top of a platform, excluding transparent
+      // padding.
+      float sole = 1;
+      if (tex == idle)
+        sole = f < 2 ? .82f : .846f;
+      if (tex == stride)
+        sole = f < 4 ? .90f : .88f;
+      if (tex == motion && f < 8)
+        sole = .95f;
+      if (tex == wild && f < 4)
+        sole = .93f;
+      if (tex == wild && f >= 12) {
+        float top[] = {.11f, .17f, .16f, .13f};
+        y = (size > 90 ? 290.f : y - 47) - top[f - 12] * size + size;
+      }
+      if (tex == idle || tex == stride || (tex == motion && f < 8) ||
+          (tex == wild && f < 4))
+        y += 4;
+      SDL_FRect src{(f % cols) * w + 2, (f / cols) * h + 2, w - 4, h - 4},
+          dst{x - width / 2, y - size * sole, width, size};
       SDL_RenderTextureRotated(r, tex, &src, &dst, 0, nullptr,
                                flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     };
@@ -357,10 +382,10 @@ struct Depths : Run {
                j < 2 ? 0xffc6bb : 0xdd384e);
         oval(end, y - 39, 7, 5, 0xfa6b73);
         frame(wild, 3, u, y, 74, dir < 0);
-      } else if (!moving && vy == 0)
-        frame(wild, fmod(elapsed, 2.4f) < .17f ? 1 : 0, u, y,
-              72 + 2 * sin(elapsed * 4), dir < 0);
-      else
+      } else if (!moving && vy == 0) {
+        static int frames[] = {0, 0, 1, 2, 2, 1, 0, 3};
+        frame(idle, frames[int(elapsed * 5) % 8], u, y, 72, dir < 0);
+      } else
         frame(vy != 0 || landed > 0 || spin % 2 ? stride : motion,
               vy < -4      ? 4
               : vy < 0     ? 5

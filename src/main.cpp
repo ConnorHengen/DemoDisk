@@ -105,7 +105,7 @@ struct Sample {
   Uint32 size = 0;
   SDL_AudioStream *output = nullptr;
 };
-Sample effects[9];
+Sample effects[38];
 void fx(int i) {
   auto &e = effects[i];
   if (!e.output)
@@ -307,6 +307,11 @@ SDL_Texture *load(const char *path) {
       if (data[i] < 215)
         data[i] = 0;
   }
+  if (string(path) == "assets/clay.png")
+    for (int i = 3; i < w * h * 4; i += 4)
+      data[i] = data[i] < 238 ? 0 : 255;
+  if (SDL_getenv("DEMO_EXPANSION") && string(path) == "assets/clay.png")
+    ofstream("clay.rgba", ios::binary).write((char *)data, w * h * 4);
   auto surface =
       SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, data, w * 4);
   auto t = SDL_CreateTextureFromSurface(r, surface);
@@ -327,6 +332,70 @@ bool smoke() {
   };
   bool video = SDL_getenv("DEMO_VIDEO");
   int frame = 0;
+  if (SDL_getenv("DEMO_EXPANSION")) {
+    auto snap = [&](string name) {
+      paint();
+      capture(name);
+    };
+    for (int i = 0; i <= 4; i++) {
+      slot = i;
+      start();
+      change(Play);
+      if (i == 0) {
+        auto &a = get<Arcana>(game);
+        snap("packs");
+        for (int j = 0; j < 3; j++) {
+          a.tick({.a = true, .step = 1});
+          a.deal = 1;
+          snap("pack" + num(j));
+          for (int f = 0; f < 3; f++)
+            a.tick({.a = true});
+        }
+        a.deal = 1;
+        snap("duel");
+      }
+      if (i == 1) {
+        auto &g = get<Station>(game);
+        g.fire();
+        snap("fire");
+        g.p = {0, 0, -4};
+        g.yaw = 3.14159;
+        g.flash = 0;
+        g.impact = 0;
+        snap("glass");
+        g.fire();
+        snap("shatter");
+        g.p = {0, 0, -10};
+        g.flash = g.impact = 0;
+        snap("lab");
+      }
+      if (i == 2) {
+        auto &v = get<Valley>(game);
+        v.tick({.a = true});
+        v.tick({.x = true});
+        snap("trail");
+        v.p = {-9, 0, 4};
+        v.tick({.use = true});
+        snap("stable");
+      }
+      if (i == 3) {
+        auto &v = get<Valley>(game);
+        v.tick({.a = true});
+        for (int j = 0; j < 10; j++)
+          v.tick({});
+        snap("strike");
+      }
+      if (i == 4) {
+        auto &d = get<Depths>(game);
+        d.enter(0);
+        d.x = 135;
+        d.y = 232;
+        d.elapsed = .55;
+        snap("feet");
+      }
+    }
+    return true;
+  }
   auto record = [&]() {
     paint();
     capture("frame" + num(frame++));
@@ -548,11 +617,25 @@ bool smoke() {
       return false;
   }
   Arcana chain;
-  chain.hand = {0, 1, 7, 9};
-  chain.foe = 100;
+  for (int i = 0; i < 3; i++) {
+    chain.tick({.a = true, .step = 1});
+    if (chain.offer.size() != 5)
+      return false;
+    for (int j = 0; j < 3; j++)
+      chain.tick({.a = true});
+  }
+  if (chain.deck.size() != 9 || chain.hand.size() != 5)
+    return false;
+  chain.tick({.x = true});
+  if (chain.hand.size() != 6)
+    return false;
+  chain.hand[0] = {3, 0, 2};
   chain.tick({.a = true});
+  if (chain.cpu.life >= 54)
+    return false;
+  chain.hand[0] = {1, 1, 1};
   chain.tick({.a = true});
-  if (chain.combo != 2 || chain.damage != 12 || chain.burst <= 0)
+  if (chain.hero.guard <= 0)
     return false;
   Depths pickup;
   pickup.enter(0);
@@ -573,8 +656,11 @@ bool smoke() {
   if (!playTests())
     return false;
   Arcana a;
-  a.stage = 8;
-  a.foe = 1;
+  a.stage = 2;
+  a.deck = {Arcana::Card{3, 0, 0}};
+  a.battle();
+  a.cpu.life = 1;
+  a.hand[0] = {3, 0, 1};
   a.tick({.a = true});
   return raceTest() && a.result == 1;
 }
@@ -654,7 +740,7 @@ int main(int argc, char **argv) {
     if (effect)
       SDL_ResumeAudioStreamDevice(effect);
   }
-  for (int i = 0; i < 9; i++) {
+  for (int i = 0; i < 38; i++) {
     auto &e = effects[i];
     if (!SDL_LoadWAV(("assets/fx" + num(i) + ".wav").c_str(), &spec, &e.data,
                      &e.size))
@@ -666,6 +752,16 @@ int main(int argc, char **argv) {
         SDL_ResumeAudioStreamDevice(e.output);
     }
   }
+  for (int i = 0; i < 3; i++) {
+    sheets[i] = load(("assets/oracle" + num(i) + ".png").c_str());
+    if (!sheets[i])
+      return 6;
+  }
+  clay = load("assets/clay.png");
+  icons = load("assets/icons.png");
+  idle = load("assets/idle.png");
+  if (!clay || !icons || !idle)
+    return 6;
   wild = load("assets/wild.png");
   regions = load("assets/regions.png");
   if (!wild || !regions)
@@ -695,6 +791,7 @@ int main(int argc, char **argv) {
       SDL_DestroyAudioStream(e.output);
       SDL_free(e.data);
     }
+    stbi_image_free(world.lab);
     stbi_image_free(world.tex);
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(window);
@@ -732,6 +829,9 @@ int main(int argc, char **argv) {
         auto c = e.key.key;
         k.a |= c == SDLK_RETURN || c == SDLK_SPACE ||
                (c == SDLK_A && !(mode == Play && slot >= 1 && slot <= 3));
+        k.action |= c == SDLK_Q || (slot == 3 && c == SDLK_SPACE);
+        if (slot == 3 && mode == Play && c == SDLK_SPACE)
+          k.a = false;
         k.use |= c == SDLK_E;
         if (slot == 1 && mode == Play) {
           k.b |= c == SDLK_R;
@@ -747,6 +847,7 @@ int main(int argc, char **argv) {
         k.a |= c == SDL_GAMEPAD_BUTTON_SOUTH;
         k.b |= c == SDL_GAMEPAD_BUTTON_EAST;
         k.x |= c == SDL_GAMEPAD_BUTTON_WEST;
+        k.action |= c == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
         k.use |= c == SDL_GAMEPAD_BUTTON_NORTH;
         back |= c == SDL_GAMEPAD_BUTTON_START || c == SDL_GAMEPAD_BUTTON_BACK;
       }
@@ -821,7 +922,7 @@ int main(int argc, char **argv) {
     while (lag >= 1. / 60) {
       tick(k, back, any);
       lag -= 1. / 60;
-      k.a = k.b = k.x = k.use = false;
+      k.a = k.b = k.x = k.use = k.action = false;
       k.step = 0;
       any = back = false;
     }
@@ -844,6 +945,7 @@ int main(int argc, char **argv) {
     SDL_DestroyAudioStream(e.output);
     SDL_free(e.data);
   }
+  stbi_image_free(world.lab);
   stbi_image_free(world.tex);
   SDL_DestroyRenderer(r);
   SDL_DestroyWindow(window);

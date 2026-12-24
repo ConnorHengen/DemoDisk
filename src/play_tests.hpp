@@ -127,6 +127,34 @@ bool playTests() {
     CHECK(run.map);
   }
 
+  Station lab;
+  lab.p = {0, 0, -6.5};
+  lab.yaw = 3.1415926f;
+  CHECK(lab.blocked({0, 1, -8}));
+  lab.ammo = 0;
+  for (auto &m : lab.mag)
+    m = 0;
+  for (auto &m : lab.reserve)
+    m = 0;
+  for (int i = 0; i < 3; i++)
+    lab.tick({.action = true});
+  CHECK(lab.weapon == 3);
+  lab.tick({.fire = true});
+  CHECK(lab.props[2].broken && !lab.blocked({0, 1, -8}) && lab.ammo == 0);
+  lab.p = {-2.8, 0, 5.1};
+  lab.yaw = 0;
+  lab.fire();
+  CHECK(lab.props[0].broken);
+  Valley knight;
+  knight.tick({.a = true, .action = true});
+  CHECK(knight.jump > 0 && knight.swing > 0);
+  Valley farm;
+  farm.riding = true;
+  farm.p = {-9, 0, 4};
+  farm.tick({.use = true});
+  CHECK(farm.stable);
+  farm.tick({.use = true});
+  CHECK(!farm.stable);
 #undef CHECK
   return true;
 }

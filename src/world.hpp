@@ -10,7 +10,8 @@ struct Point {
 struct World {
   static constexpr int w = 480, h = 270;
   SDL_Texture *screen = nullptr;
-  unsigned char *tex = nullptr;
+  unsigned char *tex = nullptr, *lab = nullptr;
+  int labW, labH;
   int width, height;
   unsigned pixels[w * h];
   float depths[w * h];
@@ -32,6 +33,9 @@ struct World {
   bool init() {
     int n;
     tex = stbi_load("assets/tiles.png", &width, &height, &n, 4);
+    lab = stbi_load("assets/lab.png", &labW, &labH, &n, 4);
+    if (!lab)
+      return false;
     screen = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888,
                                SDL_TEXTUREACCESS_STREAMING, w, h);
     if (screen)
@@ -103,7 +107,12 @@ struct World {
                 v = (a.v * da + b.v * db + c.v * dc) * z;
           int x = int((tile % 4 + .02 + .96 * u) * width / 4),
               y = int((tile / 4 + .02 + .96 * v) * height / 4);
-          auto q = tex + 4 * (x + y * width);
+          auto q =
+              tile < 16
+                  ? tex + 4 * (x + y * width)
+                  : lab + 4 * (int((tile % 2 + .02 + .96 * u) * labW / 2) +
+                               labW * int(((tile - 16) / 2 + .02 + .96 * v) *
+                                          labH / 2));
           col = q[0] * 65536 + q[1] * 256 + q[2];
         }
         float power = shade;
@@ -186,7 +195,12 @@ struct World {
       orb(p + Point{-.28, 1.13, -.35}, .29, .36, .09, 0x323955);
       orb(p + Point{-.28, 1.13, -.41}, .12, .12, .07, trim);
       block(p + Point{.43f, .92f, .09f}, .16, .055, .055, -1, trim);
-      block(p + Point{.43f, .96f, .09f}, .055, .92, .045, -1, white, .18);
+      Point grip = p + Point{.43f, .96f, .09f};
+      Point tip =
+          grip + Point{-.64f * swing, .99f - 1.27f * swing, 1.35f * swing};
+      Point width{.05, 0, 0};
+      quad(grip - width, grip + width, tip + width, tip - width, -1, white);
+      orb(grip + Point{0, .05f * swing, .16f * swing}, .11, .11, .13, leather);
     }
   }
   void tree(Point p) {
