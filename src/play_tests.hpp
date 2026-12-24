@@ -69,14 +69,6 @@ bool playTests() {
   CHECK(v.started && v.mount.level == 1);
   v.tick({.ly = -.5, .rx = .5});
   CHECK(v.p.z > 1 && v.p.z < 1.12 && v.yaw > 0);
-  Valley q;
-  q.tick({.use = true});
-  CHECK(q.started);
-  q.p = q.target();
-  q.tick({.use = true});
-  CHECK(q.enemy > 0);
-  q.tick({.b = true});
-  CHECK(q.enemy == 3);
   for (int i = 0; i < 10; i++) {
     v.p = v.posts[i];
     v.tick({});
@@ -86,16 +78,6 @@ bool playTests() {
     }
   }
   CHECK(v.won && v.result == 1);
-  for (int i = 0; i < 6; i++) {
-    if (!q.enemy) {
-      q.p = q.target();
-      q.tick({.use = true});
-    }
-    for (int j = 0; j < 300 && q.enemy; j++)
-      q.tick({.a = true});
-    CHECK(!q.enemy);
-  }
-  CHECK(q.won && q.result == 1);
   Station door;
   door.p = {0, 0, 19};
   for (int i = 0; i < 25; i++)
@@ -140,14 +122,13 @@ bool playTests() {
     lab.tick({.action = true});
   CHECK(lab.weapon == 3);
   lab.tick({.fire = true});
+  CHECK(!lab.props[2].broken && lab.props[2].damage == 1);
+  lab.fire();
   CHECK(lab.props[2].broken && !lab.blocked({0, 1, -8}) && lab.ammo == 0);
   lab.p = {-2.8, 0, 5.1};
   lab.yaw = 0;
   lab.fire();
   CHECK(lab.props[0].broken);
-  Valley knight;
-  knight.tick({.a = true, .action = true});
-  CHECK(knight.jump > 0 && knight.swing > 0);
   Valley farm;
   farm.riding = true;
   farm.p = {-9, 0, 4};
@@ -155,6 +136,22 @@ bool playTests() {
   CHECK(farm.stable);
   farm.tick({.use = true});
   CHECK(!farm.stable);
+  Station wing;
+  wing.p = {6, 0, -43};
+  wing.yaw = 1.5707963f;
+  wing.fire();
+  CHECK(wing.holes.size() == 1);
+  CHECK(abs(wing.holes[0].center.x - 8.847f) < .001f);
+  wing.p = {-3, 0, -38};
+  wing.yaw = 3.1415926f;
+  for (int i = 0; i < 76; i++)
+    wing.tick({.ly = -1});
+  CHECK(wing.p.z < -44 && wing.hp < 100);
+  wing.fire();
+  CHECK(wing.guards[8].hp < 6);
+  wing.p = {0, 0, -72};
+  wing.tick({});
+  CHECK(wing.taken[7]);
 #undef CHECK
   return true;
 }
@@ -185,8 +182,14 @@ bool raceTest() {
   for (int t = 0; t < 3; t++) {
     g.track = t;
     g.start();
-    for (int i = 0; i < 10000 && c.progress < 320; i++)
+    for (int i = 0; i < 10000 && c.progress < 320; i++) {
       g.pilot(c, 1);
+      float mean = 0;
+      for (float y : c.wheel)
+        mean += y * .25f;
+      if (!(abs(c.body - mean) < .161f))
+        return false;
+    }
     if (c.progress < 320) {
       cerr << "AI stalled on " << t << " at " << c.progress;
       return false;

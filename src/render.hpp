@@ -47,21 +47,114 @@ void oval(float x, float y, int w, int h, Color c) {
     box(x - dx, y + j, 2 * dx + 1, 1, c);
   }
 }
+SDL_Texture *rink = nullptr;
+SDL_FPoint bubbles[8];
+void symbol(char key, float x, float y, float h) {
+  Color c = key == 'A'   ? 0x87baff
+            : key == 'B' ? 0xff7876
+            : key == 'Y' ? 0x53efb5
+                         : 0xff99cd;
+  oval(x, y, h + 2, h + 2, ink);
+  if (key == 'B') {
+    oval(x, y, h, h, c);
+    oval(x, y, h - 1, h - 1, ink);
+  }
+  if (key == 'A') {
+    line(x - h, y - h, x + h, y + h, c);
+    line(x + h, y - h, x - h, y + h, c);
+  }
+  if (key == 'X') {
+    box(x - h, y - h, 2 * h, 2 * h, c);
+    box(x - h + 1, y - h + 1, 2 * h - 2, 2 * h - 2, ink);
+  }
+  if (key == 'Y') {
+    line(x, y - h, x - h, y + h, c);
+    line(x, y - h, x + h, y + h, c);
+    line(x - h, y + h, x + h, y + h, c);
+  }
+}
+void turbo(string s, float x, float y, float size, Color c = white) {
+  struct V {
+    float x, y, z;
+    unsigned char rgba[4];
+  };
+  static V b[8192];
+  int n = stb_easy_font_print(0, 0, s.data(), nullptr, b, sizeof b);
+  x -= stb_easy_font_width(s.data()) * .68f * size;
+  for (int j = 0; j < n * 4; j += 4)
+    for (int k = 0; k < ceil((b[j + 2].y - b[j].y) * size); k++) {
+      float h = b[j].y * size + k;
+      box(x + b[j].x * size * 1.36f - h * .27f, y + h,
+          (b[j + 1].x - b[j].x) * size * 1.36f + 1.2, 1,
+          mix(white, c, h / (size * 7)));
+    }
+}
 void label(string s, float x, float y, float size = 1.5, Color c = white) {
+  float start = x - stb_easy_font_width(s.data()) * size / 2;
+  for (size_t i = 0; i < s.size(); i++)
+    if ((!i || s[i - 1] == ' ') && i + 1 < s.size() && s[i + 1] == ' ' &&
+        string("ABXY").find(s[i]) != string::npos) {
+      auto before = s.substr(0, i);
+      symbol(s[i],
+             start + stb_easy_font_width(before.data()) * size + size * 2.6f,
+             y + 4 * size, max(4.f, 3 * size));
+      s[i] = ' ';
+    }
   struct V {
     float x, y, z;
     unsigned char rgba[4];
   };
   static V b[16384];
   int n = stb_easy_font_print(0, 0, s.data(), nullptr, b, sizeof b);
-  x -= stb_easy_font_width(s.data()) * size / 2;
+  x = start;
   for (int i = 0; i < n * 4; i += 4)
     box(round(x + b[i].x * size), round(y + b[i].y * size),
         max(1.f, round(x + b[i + 1].x * size) - round(x + b[i].x * size)),
         max(1.f, round(y + b[i + 2].y * size) - round(y + b[i].y * size)), c);
 }
+void controls(Slot s) {
+  box(0, 0, 640, 360, ink, 192);
+  turbo(s.title, 320, 33, 3, cyan);
+  box(0, 75, 640, 1, cyan);
+  for (int side : {-1, 1}) {
+    int x = 320 + side * 76;
+    box(x - 22, 110, 44, 25, 0x455068);
+    label(side < 0 ? "L2" : "R2", x, 112, 1.1);
+    for (int i = 0; i < 65; i++)
+      oval(x + side * i * .38f, 162 + i, 41 - i * .23, 32, 0xbcc6de);
+    oval(x, 162, 39, 39, 0x555e78);
+    label(side < 0 ? "L1" : "R1", x, 128, 1);
+  }
+  box(279, 126, 82, 75, 0xbcc6de);
+  box(283, 132, 74, 38, 0x30394c);
+  box(283, 168, 74, 2, cyan);
+  box(221, 155, 46, 14, ink);
+  box(237, 139, 14, 46, ink);
+  for (int x : {282, 358}) {
+    oval(x, 201, 23, 23, 0x565e72);
+    oval(x, 201, 18, 18, ink);
+    oval(x, 201, 13, 13, 0x343845);
+  }
+  symbol('A', 396, 183, 6);
+  symbol('Y', 396, 141, 6);
+  symbol('X', 375, 162, 6);
+  symbol('B', 417, 162, 6);
+  label("CONTROLLER   /   01", 320, 264, 1.3, cyan);
+  label(s.help, 320, 290, 1.52, white);
+  label("OPTIONS   /   PAUSE", 320, 320, 1.2, gold);
+}
 void art(int i, float x, float y, float w, float h) {
   i %= 6;
+  if (i == 3) {
+    SDL_FRect dst{x, y, w, h};
+    if (rink)
+      SDL_RenderTexture(r, rink, nullptr, &dst);
+    else {
+      box(x, y, w, h, 0x142648);
+      turbo("FEUDAL ICE", x + w / 2, y + h * .32, w / 130, cyan);
+    }
+    return;
+  }
   float sw = min(636.f, 356 * w / h), sh = min(356.f, 636 * h / w);
   SDL_FRect src{640 * (i % 3) + 320 - sw / 2, 360 * (i / 3) + 180 - sh / 2, sw,
                 sh},
@@ -99,12 +192,34 @@ void rotor(float angle, float scale) {
     bool active = sin(a) < -.98;
     oval(x, y, 32 * p, 31 * p, ink);
     oval(x, y, 30 * p, 29 * p, active ? cyan : 0x9396ad);
-    for (int j = int(27 * p); j > 0; j--) {
-      float f = j / (27 * p);
-      oval(x, y - 7 * p * (1 - f), j, j,
-           mix(0x222130, active ? 0x99ebff : 0xfbf4ec, 1 - f * f));
+    bubbles[i] = {x, y};
+    auto texture = i == 3 ? rink : atlas;
+    int id = i % 6;
+    if (texture) {
+      SDL_Vertex fan[3 * 48];
+      auto node = [&](float dx, float dy) {
+        return SDL_Vertex{{x + dx * 28 * p, y + dy * 27 * p},
+                          {1, 1, 1, 1},
+                          i == 3 ? SDL_FPoint{.5f + .29f * dx, .5f + .49f * dy}
+                                 : SDL_FPoint{(id % 3 + .5f + .28f * dx) / 3,
+                                              (id / 3 + .5f + .49f * dy) / 2}};
+      };
+      for (int k = 0; k < 48; k++) {
+        float t = k * .1308997f;
+        fan[3 * k] = node(0, 0);
+        fan[3 * k + 1] = node(cos(t), sin(t));
+        fan[3 * k + 2] = node(cos(t + .1309f), sin(t + .1309f));
+      }
+      SDL_RenderGeometry(r, texture, fan, 144, nullptr, 0);
+    } else {
+      oval(x, y, 24, 23, 0x184871);
+      turbo("ICE", x, y - 5, 1.2, white);
     }
-    oval(x, y - 10 * p, 13 * p, 4 * p, white);
+    for (int j = -18; j < 0; j++) {
+      float dx = sqrt(324.f - j * j);
+      box(x - dx, y + j - 2, 2 * dx, 1, white, 25 - j * 4);
+    }
+    oval(x - 7, y - 15, 6, 2, white);
   }
   for (int j = int(51 * scale); j > 0; j--) {
     float f = j / scale;

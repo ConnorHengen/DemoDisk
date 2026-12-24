@@ -60,7 +60,37 @@ void change(Mode m) {
   mode = m;
   timer = 0;
 }
+void launchHockey() {
+  string path = "assets/hockey/FeudalIce";
+#ifdef __APPLE__
+  path += ".app/Contents/MacOS/FeudalIce";
+#elif defined(_WIN32)
+  path += ".exe";
+#endif
+  path = filesystem::absolute(path).string();
+  const char *args[] = {path.c_str(), nullptr};
+  if (stream)
+    SDL_PauseAudioStreamDevice(stream);
+  SDL_HideWindow(window);
+  auto proc = SDL_CreateProcess(args, false);
+  int code = 1;
+  if (proc) {
+    SDL_WaitProcess(proc, true, &code);
+    SDL_DestroyProcess(proc);
+  }
+  SDL_ShowWindow(window);
+  if (stream)
+    SDL_ResumeAudioStreamDevice(stream);
+  if (code)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
+                             "Hockey unavailable. Build with a sibling "
+                             "FeudalIce checkout using build-mac.sh.",
+                             window);
+  change(Menu);
+}
 void start() {
+  if (!test)
+    fx(39);
   if (slot >= 6) {
     change(Movie);
     return;
@@ -79,7 +109,7 @@ void start() {
     game.emplace<Race>();
     break;
   case 3:
-    game.emplace<Valley>();
+    game.emplace<Arcana>();
     break;
   case 4:
     game.emplace<Depths>();
@@ -88,6 +118,8 @@ void start() {
   change(Card);
 }
 void choose(int delta) {
+  if (!test && delta)
+    fx(38);
   slot = (slot + delta + 8) % 8;
   target -= delta * .78539816;
 }
@@ -105,7 +137,7 @@ struct Sample {
   Uint32 size = 0;
   SDL_AudioStream *output = nullptr;
 };
-Sample effects[38];
+Sample effects[40];
 void fx(int i) {
   auto &e = effects[i];
   if (!e.output)
@@ -167,8 +199,12 @@ void tick(Input k, bool back, bool any) {
   case Card:
     if (back)
       change(Menu);
-    else if (timer >= 5)
-      change(Play);
+    else if (timer >= 5) {
+      if (slot == 3)
+        launchHockey();
+      else
+        change(Play);
+    }
     break;
   case Pause:
     if (back || k.a)
@@ -228,25 +264,15 @@ void paint() {
       panel("PangeaSuperCorp", "INTERACTIVE   /   PRESENTS");
       return;
     }
-    for (int i = 0; i < 8; i++) {
-      int x = i < 4 ? 9 : 501, y = 28 + 76 * (i % 4);
-      box(x, y, 130, 72, i == slot ? cyan : 0x596177);
-      box(x + 2, y + 2, 126, 68, ink);
-      art(i, x + 4, y + 4, 122, 64);
-      box(x + 4, y + 47, 122, 21, ink, 211);
-      label(slots[i].title, x + 65, y + 53, 1.15, i == slot ? cyan : white);
-      if (completed >> i & 1)
-        label("*", x + 12, y + 7, 2, gold);
-    }
     for (int j = 0; j < 27; j++)
       box(137, j, 366, 1, mix(ink, 0x8f96a6, exp(-.22f * j)));
-    label("D E M O    D I S K", 320, 6, 1.65);
+    turbo("D E M O   D I S K", 320, 5, 1.8, white);
     box(152, 287, 336, 43, 0x9298a1);
     box(154, 289, 332, 39, ink);
-    label("0" + num(slot + 1) + "   " + s.title, 320, 292, 2, cyan);
+    turbo("0" + num(slot + 1) + "   " + s.title, 320, 292, 2, cyan);
     label("A   START DEMO", 320, 313, 1.4, gold);
     box(0, 333, 640, 27, ink, 225);
-    label("ARROWS  SELECT    ENTER  START    X  OPTIONS    ESC  EXIT", 320, 339,
+    label("D-PAD  SELECT     A  START     X  OPTIONS     ESC  EXIT", 320, 339,
           1.45);
     if (mode == Settings)
       panel("VOLUME  < " + num(volume) + " >",
@@ -255,6 +281,11 @@ void paint() {
     int i = mode == Card ? slot : int(timer / 4) % 6;
     float z = fmod(timer, 5) * 8;
     art(i, -z, -z, 640 + 2 * z, 360 + 2 * z);
+    if (mode == Card) {
+      controls(s);
+      box(0, 348, 640 * timer / 5, 3, cyan);
+      return;
+    }
     box(0, 237, 640, 123, ink, 216);
     label(mode == Movie && slot == 7 ? "PangeaSuperCorp" : slots[i].title, 320,
           251, 3.1, gold);
@@ -364,10 +395,25 @@ bool smoke() {
         g.impact = 0;
         snap("glass");
         g.fire();
+        snap("fracture");
+        g.fire();
+        g.flash = 0;
+        for (int j = 0; j < 9; j++)
+          g.tick({});
         snap("shatter");
         g.p = {0, 0, -10};
         g.flash = g.impact = 0;
         snap("lab");
+        g.p = {-3, 0, -42};
+        snap("security");
+        g.p = {6, 0, -43};
+        g.yaw = 1.5707963f;
+        g.fire();
+        g.flash = 0;
+        g.yaw += .13f;
+        snap("nearwall");
+        g.p.x = -1;
+        snap("farwall");
       }
       if (i == 2) {
         auto &v = get<Valley>(game);
@@ -379,11 +425,8 @@ bool smoke() {
         snap("stable");
       }
       if (i == 3) {
-        auto &v = get<Valley>(game);
-        v.tick({.a = true});
-        for (int j = 0; j < 10; j++)
-          v.tick({});
-        snap("strike");
+        change(Card);
+        snap("hockey");
       }
       if (i == 4) {
         auto &d = get<Depths>(game);
@@ -449,6 +492,8 @@ bool smoke() {
   }
   if (SDL_getenv("DEMO_FEATURES")) {
     for (int i = 1; i <= 4; i++) {
+      if (i == 3)
+        continue;
       slot = i;
       start();
       change(Play);
@@ -477,13 +522,6 @@ bool smoke() {
           k.use = j == 36;
           k.ly = j >= 45 ? -1 : 0;
           k.rx = j > 115 ? -.47 : 0;
-        }
-        if (i == 3) {
-          k.use = j == 5 || j == 190;
-          k.ly = j >= 20 && j < 190 ? -1 : 0;
-          k.a = j == 198;
-          k.b = j == 225;
-          k.rx = j >= 190 ? .4 : 0;
         }
         if (i == 4) {
           auto &g = get<Depths>(game);
@@ -530,6 +568,12 @@ bool smoke() {
     slot = i;
     start();
     paint();
+    if (i == 3) {
+      paint();
+      capture("controls");
+      change(Menu);
+      continue;
+    }
     if (i < 6) {
       for (int j = 0; j < 299; j++)
         tick({}, false, false);
@@ -559,6 +603,21 @@ bool smoke() {
         g.camera = g.cars[0].yaw;
         paint();
         capture("road");
+        g.track = 1;
+        g.start();
+        g.time = 0;
+        auto steep = g.cars[0];
+        for (int f = 0; f < 10000 && g.cars[0].progress < Race::N; f++) {
+          g.pilot(g.cars[0], 1);
+          if (abs(g.cars[0].pitch) > abs(steep.pitch))
+            steep = g.cars[0];
+        }
+        if (g.cars[0].progress < Race::N)
+          return false;
+        g.cars[0] = steep;
+        g.camera = steep.yaw + .48f;
+        paint();
+        capture("highline");
       }
 
       for (int j = 0; j < 100; j++) {
@@ -689,6 +748,10 @@ int main(int argc, char **argv) {
     return 1;
   }
   filesystem::current_path(SDL_GetBasePath());
+  if (!crew[0].load("assets/scientist.glb") ||
+      !crew[1].load("assets/security.glb") ||
+      !crew[2].load("assets/infected.glb"))
+    return 6;
   ifstream manifest("assets/slots.txt");
   for (auto &s : slots)
     if (!getline(manifest, s.id, '|') || !getline(manifest, s.title, '|') ||
@@ -740,7 +803,7 @@ int main(int argc, char **argv) {
     if (effect)
       SDL_ResumeAudioStreamDevice(effect);
   }
-  for (int i = 0; i < 38; i++) {
+  for (int i = 0; i < 40; i++) {
     auto &e = effects[i];
     if (!SDL_LoadWAV(("assets/fx" + num(i) + ".wav").c_str(), &spec, &e.data,
                      &e.size))
@@ -768,6 +831,9 @@ int main(int argc, char **argv) {
     return 6;
   island = load("assets/island.png");
   treasure = load("assets/treasure.png");
+  structures = load("assets/structures.png");
+  if (!structures)
+    return 6;
   beasts = load("assets/beasts.png");
   stride = load("assets/stride.png");
   if (!island || !treasure || !beasts || !stride)
@@ -778,6 +844,8 @@ int main(int argc, char **argv) {
   tarot = load("assets/tarot.png");
   if (!world.init() || !motion || !jungle || !terminal || !tarot)
     return 6;
+  if (filesystem::exists("assets/rink.png"))
+    rink = load("assets/rink.png");
   atlas = load("assets/covers.png");
   sprites = load("assets/sprites.png");
 
@@ -829,9 +897,8 @@ int main(int argc, char **argv) {
         auto c = e.key.key;
         k.a |= c == SDLK_RETURN || c == SDLK_SPACE ||
                (c == SDLK_A && !(mode == Play && slot >= 1 && slot <= 3));
-        k.action |= c == SDLK_Q || (slot == 3 && c == SDLK_SPACE);
-        if (slot == 3 && mode == Play && c == SDLK_SPACE)
-          k.a = false;
+        k.action |= c == SDLK_Q;
+
         k.use |= c == SDLK_E;
         if (slot == 1 && mode == Play) {
           k.b |= c == SDLK_R;
@@ -855,13 +922,18 @@ int main(int argc, char **argv) {
           !(mode == Play && slot == 1)) {
         any = true;
         int x = e.button.x, y = e.button.y;
-        if (e.button.button == SDL_BUTTON_LEFT && mode == Menu &&
-            (x < 140 || x > 500) && y >= 28 && y < 332) {
-          int id = (x > 500 ? 4 : 0) + (y - 28) / 76;
-          if (id != slot)
-            choose(id - slot);
-          else
-            k.a = true;
+        if (e.button.button == SDL_BUTTON_LEFT && mode == Menu) {
+          float mx, my;
+          SDL_RenderCoordinatesFromWindow(r, x, y, &mx, &my);
+          k.a = my >= 287 && my < 331;
+          for (int i = 0; i < 8; i++)
+            if (hypot(mx - bubbles[i].x, my - bubbles[i].y) < 27) {
+              if (i == slot)
+                k.a = true;
+              else
+                choose(i - slot);
+              break;
+            }
         } else if (e.button.button == SDL_BUTTON_RIGHT)
           k.x = true;
         else

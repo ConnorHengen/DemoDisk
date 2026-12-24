@@ -1,4 +1,5 @@
 #pragma once
+#include "crew.hpp"
 struct Station : Run {
   Point p{0, 0, 3};
   float yaw = 0, pitch = 0, vy = 0, lift = 0, goal = 0, reload = 0, cool = 0,
@@ -14,36 +15,71 @@ struct Station : Run {
   struct Prop {
     Point pos;
     bool glass, broken = false;
+    int damage = 0, last = -1;
+    Point crack{};
   };
-  Prop props[7] = {{{-2.8, 0, 7}, false}, {{4.7, 0, 13}, false},
-                   {{0, 0, -8}, true},    {{-4, 0, -16}, false},
-                   {{4, 0, -22}, true},   {{-3, 0, -32}, false},
-                   {{3, 4, 16}, false}};
-  Point crates[6] = {{-2, 0, 4}, {6, 0, 8},    {-3, 4, 16},
-                     {3, 0, -5}, {-6, 0, -22}, {4, 0, 24}};
-  bool taken[6] = {}, rescued = false;
+  int shot = 0;
+  Prop props[12] = {
+      {{-2.8, 0, 7}, false}, {{4.7, 0, 13}, false}, {{0, 0, -8}, true},
+      {{-4, 0, -16}, false}, {{4, 0, -22}, true},   {{-3, 0, -32}, false},
+      {{3, 4, 16}, false},   {{14, 0, -16}, false}, {{11, 0, -28}, false},
+      {{-6, 0, -34}, false}, {{7, 0, -48}, false},  {{-6, 0, -69}, false}};
+  Point crates[8] = {{-2, 0, 4},   {6, 0, 8},  {-3, 4, 16},  {3, 0, -5},
+                     {-6, 0, -22}, {4, 0, 24}, {-6, 0, -50}, {0, 0, -72}};
+  bool taken[8] = {}, rescued = false;
   Point scientist{0, 0, -34};
   struct Guard {
     Point pos;
     int hp = 3;
     float timer = 0;
+    bool rifleman = false;
   };
-  Guard guards[8] = {{{0, 0, 11}},      {{5, 4, 17}},      {{-3, 0, 26}},
-                     {{4, 0, 33}},      {{-1, 0, -13}, 6}, {{4, 0, -19}, 5},
-                     {{-4, 0, -27}, 6}, {{0, 0, -30}, 8}};
+  Guard guards[11] = {{{0, 0, 11}},
+                      {{5, 4, 17}},
+                      {{-3, 0, 26}},
+                      {{4, 0, 33}},
+                      {{-1, 0, -13}, 6},
+                      {{4, 0, -19}, 5},
+                      {{-4, 0, -27}, 6},
+                      {{0, 0, -30}, 8},
+                      {{-3, 0, -47}, 6, 1, true},
+                      {{6, 0, -58}, 6, 1, true},
+                      {{0, 0, -69}, 8, 1, true}};
   struct Solid {
     Point lo, hi;
     int tile;
   };
   vector<Solid> walls;
   Station() {
-    for (int j = -40; j < 0; j += 4) {
+    for (int j = -76; j < 0; j += 4) {
       for (float side : {-9.f, 9.f})
-        walls.push_back(
-            {{side - .15f, 0, float(j)}, {side + .15f, 4, float(j) + 4}, 0});
+        if (!(side > 0 && (j == -12 || j == -32)))
+          walls.push_back(
+              {{side - .15f, 0, float(j)}, {side + .15f, 4, float(j) + 4}, 0});
       walls.push_back({{-9, 4, float(j)}, {9, 4.2f, float(j) + 4}, 2});
     }
-    walls.push_back({{-9, 0, -40}, {9, 4, -39.7}, 0});
+    // Specimen storage and a loop back to the infirmary.
+    walls.push_back({{9, 0, -36}, {18, 4, -35.7}, 0});
+    walls.push_back({{9, 0, -5}, {18, 4, -4.7}, 0});
+    walls.push_back({{17.6, 0, -36}, {18, 4, -5}, 19});
+    walls.push_back({{9, 4, -36}, {18, 4.2, -5}, 2});
+    walls.push_back({{9, 0, -20}, {13.4, 4, -19.6}, 0});
+    walls.push_back({{14.4, 0, -26}, {18, 4, -25.6}, 19});
+    walls.push_back({{11, 0, -15}, {12.4, 1.1, -11}, 19});
+    walls.push_back({{14, 0, -33}, {16, 2.6, -31}, 0});
+    // Split the checkpoint into two flanking routes around a sealed control
+    // room.
+    walls.push_back({{-9, 0, -76}, {9, 4, -75.7}, 0});
+    walls.push_back({{-9, 0, -40}, {-5, 4, -39.7}, 19});
+    walls.push_back({{-1, 0, -40}, {9, 4, -39.7}, 19});
+    walls.push_back({{-3, 0, -62}, {3, 4, -49}, 16});
+    for (float side : {-1.f, 1.f}) {
+      float x = side * 6;
+      walls.push_back({{x - 1, 0, -55}, {x + 1, 1.1, -53}, 19});
+      walls.push_back({{x - 1, 0, -68}, {x + 1, 3.9, -66}, 0});
+    }
+    walls.push_back({{1, 0, -47}, {5, 1.2, -45}, 19});
+    walls.push_back({{-2, 0, -74}, {2, 2, -73}, 16});
     for (int i = 0; i < 3; i++) {
       float z = -8 - i * 14, gap = i == 0 ? 0 : i == 1 ? 4 : -3;
       walls.push_back({{-9, 0, z - .12f}, {gap - 1.8f, 4, z + .12f}, 0});
@@ -111,6 +147,76 @@ struct Station : Run {
            abs(t.z) < (b.glass ? .09f : .48f) + r && t.y >= 0 &&
            t.y < (b.glass ? 4 : 1.86);
   }
+  struct Hole {
+    Point center, u, v;
+    int type = World::Impact;
+    float fade = 1;
+  };
+  vector<Hole> holes;
+  struct Chip {
+    Point p, v;
+    float life;
+    bool blood;
+  };
+  vector<Chip> chips;
+  void burst(Point q, Point dir, bool blood) {
+    for (int i = 0; i < (blood ? 11 : 45) && chips.size() < 200; i++) {
+      float a = i * 2.39996f;
+      chips.push_back(
+          {q,
+           dir * (blood ? 1.9f : 1.f) +
+               Point{cos(a) * 2.7f, sin(a) * 3.4f, cos(3 * a) * 1.7f},
+           1.6f, blood});
+    }
+  }
+  void mark(Point c, Point u, Point v, bool blood) {
+    float size = blood         ? .19f
+                 : weapon == 1 ? .048f
+                 : weapon == 2 ? .095f
+                 : weapon == 3 ? .13f
+                               : .067f;
+    if (holes.size() >= 96)
+      holes.erase(holes.begin());
+    holes.push_back({c, u * size, v * (weapon == 3 && !blood ? .028f : size),
+                     blood ? World::Blood : World::Impact});
+  }
+  void wallMark(Point q, Point dir, bool blood = false) {
+    if (q.y < floorAt(q)) {
+      mark({q.x, floorAt(q) + .004f, q.z}, {1, 0, 0}, {0, 0, 1}, blood);
+      return;
+    }
+    for (auto b : walls) {
+      auto l = b.lo, h = b.hi;
+      if (q.x < l.x || q.x > h.x || q.y < l.y || q.y > h.y || q.z < l.z ||
+          q.z > h.z)
+        continue;
+      // Trace back from the first solid sample to its entry plane.
+      float t = 1e6f;
+      int axis = -1;
+      auto face = [&](float coord, float delta, float low, float high, int i) {
+        if (abs(delta) < .00001f)
+          return;
+        float d = (coord - (delta > 0 ? low : high)) / delta;
+        if (d < t) {
+          t = d;
+          axis = i;
+        }
+      };
+      face(q.x, dir.x, l.x, h.x, 0);
+      face(q.y, dir.y, l.y, h.y, 1);
+      face(q.z, dir.z, l.z, h.z, 2);
+      Point c = q - dir * t;
+      Point x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+      if (axis == 0)
+        c.x += dir.x > 0 ? -.003f : .003f;
+      if (axis == 1)
+        c.y += dir.y > 0 ? -.003f : .003f;
+      if (axis == 2)
+        c.z += dir.z > 0 ? -.003f : .003f;
+      mark(c, axis == 0 ? z : x, axis == 1 ? z : y, blood);
+      return;
+    }
+  }
   void hitAt(Point q, int sprite, int sound) {
     strike = q;
     decal = sprite;
@@ -127,21 +233,44 @@ struct Station : Run {
       Point q = eye() + dir * d;
       for (auto &prop : props)
         if (!prop.broken && touch(prop, q, 0)) {
+          if (prop.last == shot)
+            return;
+          prop.last = shot;
+          prop.damage += prop.glass ? 1 : weapon == 0 ? 1 : weapon == 2 ? 2 : 3;
+          if (prop.damage < (prop.glass ? 2 : 3)) {
+            prop.crack = q;
+            fx(27);
+            return;
+          }
           prop.broken = true;
+          burst(q, dir, false);
           hitAt(q, prop.glass ? 15 : 12, prop.glass ? 29 : 30);
           return;
         }
       if (blocked(q)) {
+        wallMark(q, dir);
         hitAt(q, 13, 27);
         return;
       }
       for (auto &g : guards)
         if (g.hp > 0 && hypot(q.x - g.pos.x, q.z - g.pos.z) < .49 &&
             q.y >= g.pos.y && q.y < g.pos.y + 1.9) {
-          g.hp -= weapon == 3            ? 5
-                  : weapon == 1          ? 1
-                  : q.y > g.pos.y + 1.45 ? 3
-                                         : 1;
+          bool organic = g.rifleman || g.pos.z < 0;
+          g.hp -= weapon == 3 ? 5
+                  : weapon == 1
+                      ? 1
+                      : (weapon == 2 ? 2 : 1) * (q.y > g.pos.y + 1.45 ? 3 : 1);
+          if (organic) {
+            burst(q, dir, true);
+            for (float t = .1f; t < 5; t += .04f) {
+              Point h = q + dir * t;
+              if (blocked(h)) {
+                wallMark(h, dir, true);
+                break;
+              }
+            }
+          } else
+            burst(q, dir, false);
           hitAt(q, 14, 28);
           return;
         }
@@ -157,12 +286,39 @@ struct Station : Run {
     cool = rates[weapon];
     flash = .096;
     fx(23 + weapon);
+    shot++;
     ray(yaw, pitch);
     if (weapon == 1)
       for (int j = 0; j < 7; j++)
         ray(yaw + .068f * sin(j * 2.f), pitch + .068f * cos(j * 2.f));
   }
   void tick(Input k) {
+    // Eight reserve slots allow old marks to dissolve as the pool fills.
+    if (holes.size() > 88)
+      for (size_t i = 0; i < holes.size() - 88; i++)
+        holes[i].fade -= .036f;
+    erase_if(holes, [](auto &h) { return h.fade <= 0; });
+    for (auto &c : chips) {
+      c.life -= 1.f / 60;
+      c.v.y -= .2f;
+      Point next = c.p + c.v * (1.f / 60);
+      if (next.y <= floorAt(next)) {
+        if (c.blood) {
+          wallMark(next, c.v, true);
+          c.life = 0;
+        } else {
+          next.y = floorAt(next) + .01f;
+          c.v = c.v * .54f;
+          c.v.y = abs(c.v.y) * .61f;
+        }
+      } else if (blocked(next) && !blocked(c.p)) {
+        if (c.blood)
+          wallMark(next, c.v, true);
+        c.life = 0;
+      }
+      c.p = next;
+    }
+    erase_if(chips, [](auto &c) { return c.life <= 0; });
     flash -= .01667;
     impact -= .01667;
     dialogue -= .01667;
@@ -173,7 +329,7 @@ struct Station : Run {
       reload = flash = 0;
       fx(35);
     }
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 8; i++)
       if (!taken[i] && hypot(p.x - crates[i].x, p.z - crates[i].z) < 1.2 &&
           abs(p.y - crates[i].y) < 1) {
         taken[i] = true;
@@ -215,7 +371,7 @@ struct Station : Run {
     Point delta = travel(k, yaw) * (aim ? .044f : .088f);
     for (Point step : {Point{delta.x, 0, 0}, Point{0, 0, delta.z}}) {
       Point q = p + step;
-      if (abs(q.x) > 18 || q.z < -39.6 || q.z > 40 || floorAt(q) > p.y + .12)
+      if (abs(q.x) > 18 || q.z < -75.6 || q.z > 40 || floorAt(q) > p.y + .12)
         continue;
       if (!blocked(q + Point{0, .23, 0}, .26) &&
           !blocked(q + Point{0, 1.72, 0}, .26))
@@ -261,16 +417,16 @@ struct Station : Run {
           }
         if (!clear)
           continue;
-        if (d > 2) {
+        if (d > (g.rifleman ? 9 : 2)) {
           Point q = g.pos + v * (.023f / d);
           q.y = g.pos.y;
           if (!blocked(q + Point{0, .15, 0}, .3) && abs(floorAt(q) - q.y) < .1)
             g.pos = q;
         } else if (g.timer <= 0) {
-          g.timer = 1.2;
-          fx(g.pos.z < 0 ? 34 : 27);
+          g.timer = g.rifleman ? 1.65f : 1.2f;
+          fx(g.rifleman ? 25 : g.pos.z < 0 ? 34 : 27);
           hurt = .24;
-          hp -= 12;
+          hp -= g.rifleman ? 9 : 12;
           if (hp <= 0)
             result = -1;
         }
@@ -281,25 +437,45 @@ struct Station : Run {
     w.begin(eye(), yaw, pitch, 0x13223d, 0x7189a1, lamp ? 47 : 20, lamp);
     w.focal = aim ? 360 : 240;
     for (int i = -5; i < 5; i++)
-      for (int j = -10; j < 10; j++) {
+      for (int j = -19; j < 10; j++) {
         float x = i * 4, z = j * 4;
         w.quad({x, 0, z + 4}, {x + 4, 0, z + 4}, {x + 4, 0, z}, {x, 0, z},
-               j < 5 && abs(x + 2) < 9 ? 1 : -1, 0xd5e5f4);
+               j < 5 && (abs(x + 2) < 9 || (j <= -2 && j >= -9 && x > 0)) ? 1
+                                                                          : -1,
+               0xd5e5f4);
       }
-    for (auto prop : props) {
-      if (prop.glass) {
-        if (!prop.broken)
-          w.block(prop.pos, 1.8, 4, .09, 18);
-      } else
-        w.block(prop.pos, .69, 1.86, .48, prop.broken ? 17 : 16);
+    for (auto &prop : props)
+      if (!prop.glass) {
+        auto q = prop.pos;
+        w.block(q, .69, 1.86, .48, prop.broken ? 17 : 16);
+        if (prop.pos.x > 9 || prop.pos.z < -32) {
+          w.block(q + Point{0, .85, 0}, .75, .11, .56, 19);
+          if (!prop.broken)
+            for (int j = -1; j < 2; j++) {
+              Point vial = q + Point{j * .32f, 1.86, 0};
+              w.block(vial, .1, .42, .1, -1, j == 0 ? gold : cyan);
+              w.block(vial + Point{0, .42, 0}, .105, .07, .105, 19);
+            }
+        }
+        if (prop.damage && !prop.broken)
+          w.block(q + Point{0, 1.48, 0}, .71, .05, .5, -1, 0xff5119);
+      }
+    for (int i = 0; i < 4; i++) {
+      Point tank{16.8, 0, -9.f - i * 1.6f};
+      w.block(tank, .52, 2.8, .5, 19);
+      w.block(tank + Point{0, .44, 0}, .53, 1.93, .51, -1, 0x215e67);
+      w.orb(tank + Point{-.49, 1.58, 0}, .18, .48, .32, 0x9ffbb7);
+      w.block(tank + Point{0, 2.8, 0}, .12, 1.2, .12, 19);
     }
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 8; i++)
       if (!taken[i]) {
         Point a = crates[i];
         w.block(a, .42, .47, .26, 19);
         w.block(a + Point{0, .47, 0}, .3, .06, .07, -1, gold);
       }
-    w.person(scientist, 0xe2e4e5, 0, -1);
+    w.pose(scientist, atan2(p.x, p.z + 34));
+    crew[0].paint(0, false);
+    w.pose({}, 0);
     for (auto b : walls) {
       Point d = b.hi - b.lo;
       w.block(b.lo + Point{d.x / 2, 0, d.z / 2}, d.x / 2, d.y, d.z / 2, b.tile);
@@ -331,14 +507,18 @@ struct Station : Run {
         w.orb({s * 23, 0, j * 4.f - 12}, 5, 6 + j % 6, 5, 0xb6c5de);
     for (auto &g : guards)
       if (g.hp > 0) {
+        if (g.rifleman) {
+          w.pose(g.pos, atan2(p.x - g.pos.x, p.z - g.pos.z));
+          crew[1].paint(elapsed * 6, true);
+          w.block({.17, 1.31, .59}, .085, .14, .46, -1, 0x141826);
+          if (g.timer > 1.54)
+            w.orb({.17, 1.38, 1.1}, .12, .15, .12, gold);
+          w.pose({}, 0);
+          continue;
+        }
         if (g.pos.z < 0) {
           w.pose(g.pos, atan2(p.x - g.pos.x, p.z - g.pos.z));
-          w.person({}, 0x577552, .21 * sin(elapsed * 6), -1);
-          w.orb({0, 1.65, 0}, .25, .28, .24, 0x888961);
-          for (float side : {-1.f, 1.f}) {
-            w.block({side * .34f, 1.13, .39}, .096, .18, .46, 19);
-            w.orb({side * .09f, 1.69, .23}, .034, .036, .033, 0xff6e21);
-          }
+          crew[2].paint(elapsed * 5, true);
           w.pose({}, 0);
           continue;
         }
@@ -361,17 +541,70 @@ struct Station : Run {
               i % 2 ? white : 0x913528);
     for (int i = 0; i < 7; i++)
       w.block({-9.f + 3 * i, 0, 40}, 1.5, 2, .18, 0);
+    for (auto [c, u, v, type, fade] : holes) {
+      w.opacity = fade;
+      w.quad(c - u - v, c + u - v, c + u + v, c - u + v, type);
+    }
+    w.opacity = 1;
+    for (auto &chip : chips) {
+      float a = chip.life * 12;
+      Point v{cos(a) * .044f, sin(a) * .049f, .025};
+      if (chip.blood)
+        w.orb(chip.p, .024, .037, .024, 0x9f0915);
+      else
+        w.quad(chip.p - v, chip.p + v, chip.p + Point{0, .082, .07}, chip.p - v,
+               -1, 0xbbeeff);
+    }
+    for (auto &prop : props)
+      if (prop.glass && !prop.broken) {
+        Point q = prop.pos, u{1.8, 0, 0}, v{0, 4, 0};
+        w.opacity = .27f;
+        w.quad(q - u, q + u, q + u + v, q - u + v, World::Pane);
+        w.opacity = 1;
+        for (float h : {.08f, 2.94f, 3.88f})
+          w.block(q + Point{0, h, 0}, 1.8, .037, .02, -1, 0xa9d2df);
+        if (prop.damage) {
+          Point center = prop.crack;
+          center.z = q.z + (p.z > q.z ? .008f : -.008f);
+          Point x{.082, 0, 0}, y{0, .082, 0};
+          w.quad(center - x - y, center + x - y, center + x + y, center - x + y,
+                 World::Impact);
+          for (int i = 0; i < 15; i++) {
+            Point a = center;
+            for (int j = 0; j < 3; j++) {
+              float t = i * 2.4f + sin(i + j) * .43f;
+              Point b = a + Point{cos(t), sin(t), 0} * (.07f + .045f * (i % 5));
+              if (abs(b.x - q.x) > 1.79 || b.y < 0 || b.y > 4)
+                break;
+              Point n{-.005f * sin(t), .005f * cos(t), 0};
+              w.quad(a - n, a + n, b + n, b - n, -1, 0xddeeff);
+              a = b;
+            }
+          }
+        }
+      }
     // Gun in camera space
     w.eye = {};
     w.cs = w.cp = 1;
     w.sn = w.sp = 0;
-    float x = aim ? 0 : .24f,
-          y = (aim ? -.15f : -.23f) - (reload > 0 ? .16f : 0);
+    w.focal = 225;
+    float x = aim ? .155f : .24f,
+          y = (aim ? -.276f : -.29f) - (reload > 0 ? .16f : 0);
     if (weapon == 3) {
       float f = max(0.f, cool) * 2;
       w.block({x, y - .32f, .63f - f * .14f}, .023, .69, .023, 6);
       w.block({x - .08f, y + .34f, .62f - f * .14f}, .16, .044, .055, 19);
     } else {
+      w.block({x, y - .15f, .49}, .061, .19, .08, 6);
+      w.block({x, y + .08f, .94}, .04, .055, weapon == 0 ? .085 : .28, 19);
+      w.block({x, y + .13f, .94}, .009, .025, .014, -1, cyan);
+      for (int j = 0; j < 6; j++)
+        w.block({x, y + .104f, .44f + j * .034f}, .067, .014, .008, -1,
+                0x262932);
+      if (weapon == 1)
+        w.block({x, y - .035f, .85}, .104, .095, .16, 6);
+      if (weapon == 2)
+        w.block({x, y - .18f, .71}, .047, .19, .09, 19);
       w.block({x, y, .58}, weapon == 1 ? .1 : .066, .11, weapon == 0 ? .29 : .4,
               19);
       w.block({x, y + .11f, .65}, .04, .023, .13, 19);
@@ -384,17 +617,7 @@ struct Station : Run {
     if (flash > 0 && weapon != 3)
       icon(12, 320 + x * w.focal * 1.45f, 180 - (y + .1f) * w.focal * 1.44f,
            weapon == 1 ? 123 : 77);
-    if (impact > 0) {
-      Point v = strike - eye();
-      float z = v.x * sin(yaw) + v.z * cos(yaw),
-            d = z * cos(pitch) - v.y * sin(pitch);
-      if (d > .05)
-        icon(decal,
-             320 + (v.x * cos(yaw) - v.z * sin(yaw)) * w.focal * 1.333f / d,
-             180 - (v.y * cos(pitch) + z * sin(pitch)) * w.focal * 1.333f / d,
-             42 + impact * 155);
-    }
-    if (p.z > 20 || p.z < 0)
+    if (p.z > 20 && cos(yaw) > 0)
       for (int i = 0; i < 140; i++) {
         float x = fmod(10000 + i * 131.f + elapsed * 27 - yaw * 170, 640.f),
               y = fmod(i * 73.f + elapsed * (40 + i % 55), 360.f);
@@ -416,6 +639,10 @@ struct Station : Run {
       hint = dialogue > 0               ? "MEDIC / HEALTH RESTORED"
              : hypot(p.x, p.z + 34) < 3 ? "Y   TALK TO SCIENTIST"
                                         : "LAB  /  FIND THE SCIENTIST";
+    if (p.x > 9 && p.z < 0)
+      hint = "SPECIMEN STORAGE / SOUTH EXIT";
+    if (p.z < -39.7)
+      hint = taken[7] ? "ARMORY / RETURN NORTH" : "SECURITY / AMMO CACHE";
     if (p.z >= 0 && !power && elapsed < 7)
       hint = "SOUTH LAB   /   POWER ABOVE";
     box(8, 278, 122, 49, ink, 220);

@@ -17,11 +17,20 @@ struct World {
   float depths[w * h];
   Point eye, pivot{};
   float rotation = 0, focal = 240;
-  void pose(Point anchor, float yaw) {
+  float cr = 1, sr = 0, ct = 1, st = 0;
+  void pose(Point anchor, float yaw, float roll = 0, float pitch = 0) {
+    cr = cos(roll);
+    sr = sin(roll);
+    ct = cos(pitch);
+    st = sin(pitch);
     pivot = anchor;
     rotation = yaw;
   }
   Point transform(Point p) const {
+    if (sr || st) {
+      p = {p.x * cr - p.y * sr, p.x * sr + p.y * cr, p.z};
+      p = {p.x, p.y * ct + p.z * st, p.z * ct - p.y * st};
+    }
     if (rotation == 0)
       return p + pivot;
     return pivot + Point{p.x * cos(rotation) + p.z * sin(rotation), p.y,
@@ -30,7 +39,49 @@ struct World {
   float cs, sn, cp, sp, farZ;
   Color fog;
   bool torch = false;
+  // UV materials shared by the garage and all cars on the circuit.
+  enum Material {
+    Enamel = 20,
+    Glass,
+    Tread,
+    Lens,
+    Mesh,
+    Livery,
+    Impact,
+    Blood,
+    Pane
+  };
+  Color materials[6][128][128];
+  void makeMaterials() {
+    for (int y = 0; y < 128; y++)
+      for (int x = 0; x < 128; x++) {
+        unsigned hash = (x + y * 128u) * 2654435761u;
+        float grain = ((hash ^ (hash >> 13)) % 23) / 255.f;
+        float u = x / 128.f, v = y / 128.f;
+        float glint = exp(-abs(v - .23f + .08f * u) * 24);
+        materials[0][y][x] =
+            mix(0x272933, white, .52f + .26f * (1 - v) + grain + .28f * glint);
+        materials[1][y][x] =
+            mix(0x101827, 0xa6dfff,
+                .14f + .56f * (1 - v) + ((x + y / 2) % 62 < 9 ? .23f : 0));
+        materials[2][y][x] = ((x + abs(y - 64) / 2) % 26 < 6 || y % 32 < 4)
+                                 ? 0x363639
+                                 : 0xcccccc;
+        materials[3][y][x] =
+            mix(0x777777, white,
+                .24f + .49f * (1 - v) + .2f * cos(x * .55f) + grain);
+        materials[4][y][x] = (x % 14 < 3 || y % 12 < 3) ? 0xffffff : 0x292929;
+        float slash = u + .32f * v;
+        materials[5][y][x] =
+            (slash > .6f && slash < .73f) || (slash > .76f && slash < .8f)
+                ? 0x292c37
+            : (slash > .83f && slash < 1.18f && ((x / 12 + y / 32) % 2))
+                ? 0x646776
+                : materials[0][y][x];
+      }
+  }
   bool init() {
+    makeMaterials();
     int n;
     tex = stbi_load("assets/tiles.png", &width, &height, &n, 4);
     lab = stbi_load("assets/lab.png", &labW, &labH, &n, 4);
@@ -71,6 +122,7 @@ struct World {
     float z = p.z * cs + p.x * sn;
     return {{p.x * cs - p.z * sn, p.y * cp + z * sp, z * cp - p.y * sp}, u, v};
   }
+  float opacity = 1;
   void triangle(Vertex a, Vertex b, Vertex c, int tile, Color tint,
                 float shade) {
     auto project = [this](Vertex q) {
@@ -99,28 +151,56 @@ struct World {
         float da = k * A.z, db = m * B.z, dc = n * C.z, d = da + db + dc;
         if (d <= depths[ix])
           continue;
-        depths[ix] = d;
+
         float z = 1 / d;
         Color col = tint;
         if (tile >= 0) {
           float u = (a.u * da + b.u * db + c.u * dc) * z,
                 v = (a.v * da + b.v * db + c.v * dc) * z;
-          int x = int((tile % 4 + .02 + .96 * u) * width / 4),
-              y = int((tile / 4 + .02 + .96 * v) * height / 4);
-          auto q =
-              tile < 16
-                  ? tex + 4 * (x + y * width)
-                  : lab + 4 * (int((tile % 2 + .02 + .96 * u) * labW / 2) +
-                               labW * int(((tile - 16) / 2 + .02 + .96 * v) *
-                                          labH / 2));
-          col = q[0] * 65536 + q[1] * 256 + q[2];
+          if (tile >= Enamel) {
+            int tx = clamp(int(u * 128), 0, 127),
+                ty = clamp(int(v * 128), 0, 127);
+            if (tile == Pane) {
+              col = 0xa0ebff;
+            } else if (tile == Impact || tile == Blood) {
+              float radius = hypot(u - .5f, v - .5f);
+              float edge = .38f + .06f * sin(11 * atan2(v - .5f, u - .5f));
+              if (tile == Blood)
+                edge += .08f * sin(17 * atan2(u - .5f, v - .5f));
+              if (radius > edge)
+                continue;
+              col = tile == Blood   ? 0x8f0e16
+                    : radius < .22f ? 0x080607
+                    : radius < .31f ? 0x312721
+                                    : 0xa39784;
+            } else {
+              auto value = materials[tile - Enamel][ty][tx];
+              col = 0;
+              for (int shift : {0, 8, 16})
+                col |=
+                    (((value >> shift) & 255) * ((tint >> shift) & 255) / 255)
+                    << shift;
+            }
+          } else {
+            int x = int((tile % 4 + .02 + .96 * u) * width / 4),
+                y = int((tile / 4 + .02 + .96 * v) * height / 4);
+            auto q =
+                tile < 16
+                    ? tex + 4 * (x + y * width)
+                    : lab + 4 * (int((tile % 2 + .02 + .96 * u) * labW / 2) +
+                                 labW * int(((tile - 16) / 2 + .02 + .96 * v) *
+                                            labH / 2));
+            col = q[0] * 65536 + q[1] * 256 + q[2];
+          }
         }
+        depths[ix] = d;
         float power = shade;
         if (torch)
           power *= .38f + 1.25f * max(0.f, 1 - ((i - 240) * (i - 240) +
                                                 (j - 135) * (j - 135)) /
                                                    25000.f);
-        pixels[ix] = mix(mix(0, col, power), fog, z / farZ);
+        Color lit = mix(mix(0, col, power), fog, z / farZ);
+        pixels[ix] = opacity < 1 ? mix(pixels[ix], lit, opacity) : lit;
       }
   }
   void quad(Point a, Point b, Point c, Point d, int tile, Color tint = white,

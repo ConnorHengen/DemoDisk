@@ -13,14 +13,12 @@ struct Valley : Run {
   Point p{}, horse{1, 0, 1}, guide{-1, 0, 2}, merchant{12, 0, 6}, foe{};
   float yaw = 0, pitch = .28, facing = 0, horseYaw = 0, step = 0, hit = 0,
         cool = 0, clock = 0, jump = 0, vy = 0;
-  int stage = 0, hp = 100, mp = 6, weapon = 0, coins = 0, enemy = 0;
+  int stage = 0;
   string note;
   float display = 0;
   Point posts[10] = {{0, 0, 15},  {-20, 0, 24}, {-32, 0, -6}, {-9, 0, -25},
                      {0, 0, 0},   {18, 0, 0},   {28, 0, -24}, {36, 0, 17},
                      {14, 0, 35}, {0, 0, 0}};
-  Point seals[6] = {{0, 0, 15},   {-20, 0, 24}, {-32, 0, -6},
-                    {-9, 0, -25}, {28, 0, -24}, {14, 0, 35}};
   Point houses[5] = {
       {-9, 0, 7}, {15, 0, 10}, {24, 0, -14}, {-23, 0, 14}, {-12, 0, -16}};
   static float distance(Point a, Point b) {
@@ -37,7 +35,7 @@ struct Valley : Run {
       return guide;
     if (!started)
       return riding ? horse : guide;
-    return riding ? posts[stage] : enemy ? foe : seals[stage];
+    return posts[stage];
   }
   bool clear(Point q, float size = .5) const {
     if (abs(q.x) > 47 || abs(q.z) > 47)
@@ -64,14 +62,7 @@ struct Valley : Run {
       return mount.mounted ? "A JUMP    B SPRINT    Y DISMOUNT"
                            : "FIND YOUR HORSE";
     }
-    if (distance(p, merchant) < 3)
-      return "Y TRADE ONE COIN FOR TONIC";
-    if (distance(p, guide) < 3)
-      return started ? "Y REST AT CAMP" : "Y TALK TO GARDENER";
-    if (!enemy && started && !won && distance(p, target()) < 3)
-      return "Y BREAK SEAL";
-    return enemy ? "A STRIKE   B SPELL   RB JUMP"
-                 : "A STRIKE   B SPELL   RB JUMP";
+    return "";
   }
   void tick(Input k) {
     yaw += k.rx * .049f;
@@ -113,14 +104,6 @@ struct Valley : Run {
       sprint = 1.5;
       mount.energy -= 18;
       fx(10);
-    }
-    if (!riding) {
-      if (k.action && jump == 0) {
-        vy = .16;
-        fx(16);
-      }
-      jump = max(0.f, jump + vy);
-      vy = jump > 0 ? vy - .012f : 0;
     }
     Point delta = travel(k, yaw);
     float strength = hypot(delta.x, delta.z);
@@ -231,76 +214,6 @@ struct Valley : Run {
       }
       return;
     }
-    if (k.x)
-      weapon = (weapon + 1) % 3;
-    if (k.use) {
-      if (distance(p, merchant) < 3) {
-        if (coins) {
-          coins--;
-          hp = min(100, hp + 40);
-          mp += 3;
-          tell("TONIC RESTORED LIFE AND MAGIC");
-        } else
-          tell("EARN COINS AT THE SEALS");
-      } else if (distance(p, guide) < 3) {
-        started = true;
-        hp = 100;
-        mp = 6;
-        tell("BREAK SIX SEALS TO FREE THE VALLEY");
-      } else if (started && !won && !enemy && distance(p, target()) < 3) {
-        foe = target();
-        enemy = stage == 5 ? 115 : 25 + stage * 7;
-        tell(stage == 5 ? "THE ROOT KING" : "GUARDIAN AWAKENS");
-      }
-    }
-    bool strike = (k.a || k.fire) && hit <= 0;
-    bool cast = k.b && mp && hit <= 0;
-    if (strike || cast) {
-      swing = .36;
-      fx(cast ? 15 : 13);
-    }
-    if (!enemy) {
-      if (strike || cast)
-        hit = .35;
-      return;
-    }
-    float d = distance(p, foe);
-    if (d > 1.35) {
-      Point q = foe + (p - foe) * ((.035f + stage * .006f) / d);
-      if (clear(q))
-        foe = q;
-    } else if (cool <= 0 && jump < .5) {
-      hp -= 6 + stage;
-      cool = .9;
-      if (hp <= 0)
-        result = -1;
-    }
-    if (hit <= 0) {
-      if (strike && d < 3 + weapon * .45f) {
-        fx(14);
-        enemy -= weapon == 1 ? 20 : 10;
-        hit = weapon == 1 ? .55 : .29;
-      } else if (k.b && mp && d < 12) {
-        mp--;
-        hit = .4;
-        enemy -= weapon == 0 ? 22 : 12;
-        if (weapon == 1)
-          hp = min(100, hp + 14);
-        if (weapon == 2)
-          cool = 2;
-      }
-    }
-    if ((strike || cast) && hit <= 0)
-      hit = .35f;
-    if (enemy <= 0) {
-      enemy = 0;
-      coins++;
-      if (++stage == 6) {
-        won = true;
-        result = 1;
-      } else
-        tell("SEAL BROKEN   +1 COIN");
-    }
   }
   void paint() {
     auto &w = world;
@@ -384,27 +297,6 @@ struct Valley : Run {
           w.block(q + Point{2.6f * s, -.6, 0}, .18, 5, .18, 6);
         w.block(q + Point{0, 4.4, 0}, 2.8, .41, .22, -1, gold);
       }
-    } else {
-      w.person(ground(merchant), 0xa05d29, 0, -1);
-      for (int i = stage; i < 6; i++) {
-        Point q = ground(seals[i]);
-        w.block(q, .55, 1.3, .55, 8);
-        w.orb(q + Point{0, 1.8f + .1f * sin(elapsed * 3), 0}, .3, .46, .3,
-              i == stage ? gold : 0x873e88);
-      }
-      if (enemy) {
-        w.pose(ground(foe), atan2(p.x - foe.x, p.z - foe.z));
-        w.person({}, 0xa92837, .14 * sin(elapsed * 8));
-        if (stage == 5)
-          w.orb({0, 2, 0}, .44, .5, .43, 0x673250);
-        w.pose({}, 0);
-      }
-      if (hit > 0)
-        for (int i = 0; i < 12; i++)
-          w.orb(ground(p) + Point{sin(i * 2.f) * hit * 5,
-                                  1 + cos(i * 2.f) * hit * 2,
-                                  cos(i * 2.f) * hit * 5},
-                .08, .08, .08, gold);
     }
     if (!mount.mounted) {
       w.pose(ground(p) + Point{0, jump + .025f * sin(elapsed * 4), 0}, facing);
@@ -435,21 +327,6 @@ struct Valley : Run {
               403, 47, 1.6);
       } else
         label("STABLE   /   WEST", 368, 48, 1.5, gold);
-    } else {
-      box(10, 31, 212, 63, 0x211629, 219);
-      for (int i = 0; i < 2; i++) {
-        icon(4 + i, 31, 48 + i * 29, 29);
-        box(50, 41 + i * 29, 155, 12, 0x544439);
-        box(52, 43 + i * 29, 151 * (i ? min(6, mp) / 6.f : hp / 100.f), 8,
-            i ? 0x429aff : 0xef4445);
-      }
-      icon(6, 258, 48, 29);
-      label(num(coins), 286, 42, 1.5, gold);
-      string weapons[] = {"RAPIER", "AXE", "STAFF"};
-      icon(7, 54, 262, 46);
-      label(weapons[weapon], 111, 258, 1.5, gold);
-      label(enemy ? "GUARDIAN " + num(enemy) : "SEALS " + num(stage) + "/6",
-            392, 47, 1.55, gold);
     }
     oval(581, 113, 43, 43, ink);
     Point diff = goal - p;

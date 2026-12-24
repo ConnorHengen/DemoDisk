@@ -1,5 +1,6 @@
 #pragma once
 #include "world.hpp"
+void pickupSound();
 struct Input {
   int dx = 0, dy = 0;
   bool a = false, b = false, x = false;

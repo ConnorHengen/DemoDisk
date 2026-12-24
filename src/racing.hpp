@@ -27,6 +27,8 @@ struct Race : Run {
   Point path[N], normal[N];
   int model = 0, track = 0, rank = 1;
   float time = 0, camera = 0, spin = 0, impact = 0;
+  float cooldown[12] = {}, boost = 0;
+  Point item(int i) const { return edge(7 + i * 13, (i % 3 - 1) * 4.5f); }
   Race() { build(); }
   static float dot(Point a, Point b) { return a.x * b.x + a.z * b.z; }
   static float len(Point v) { return hypot(v.x, v.z); }
@@ -39,11 +41,15 @@ struct Race : Run {
   void build() {
     for (int i = 0; i < N; i++) {
       float a = i * 6.2831853f / N;
-      float radius = track == 0   ? 104 + 8 * cos(3 * a)
-                     : track == 1 ? 118 + 19 * sin(3 * a)
-                                  : 102 + 13 * cos(4 * a);
-      path[i] = {radius * cos(a), 0,
-                 radius * sin(a) * (track == 1 ? 1.26f : .86f)};
+      if (track == 0)
+        path[i] = {118 * cos(a) + 14 * cos(3 * a), 0,
+                   94 * sin(a) - 9 * sin(3 * a)};
+      if (track == 1)
+        path[i] = {98 * cos(a) + 30 * sin(2 * a) + 13 * cos(4 * a), 0,
+                   135 * sin(a) + 10 * sin(3 * a)};
+      if (track == 2)
+        path[i] = {130 * cos(a), 0,
+                   92 * sin(a) + 32 * sin(3 * a) + 15 * cos(2 * a)};
     }
     for (int i = 0; i < N; i++) {
       Point t = path[(i + 1) % N] - path[(i + N - 1) % N];
@@ -58,6 +64,8 @@ struct Race : Run {
   }
   void start() {
     build();
+    fill_n(cooldown, 12, 0);
+    boost = 0;
     time = -3;
     screen = Driving;
     rank = 1;
@@ -85,6 +93,13 @@ struct Race : Run {
     }
     c.vertical += sum * .25f * dt;
     c.body += c.vertical * dt;
+    float mean = 0;
+    for (float h : c.wheel)
+      mean += .25f * h;
+    float limited = clamp(c.body, mean - .105f, mean + .16f);
+    if (limited != c.body)
+      c.vertical = 0;
+    c.body = limited;
     auto h = c.wheel;
     c.roll +=
         ((h[1] + h[3] - h[0] - h[2]) * .28f - lateral * .003f - c.roll) * .16f;
@@ -141,7 +156,11 @@ struct Race : Run {
     if (slide)
       accel -= speed * .6f;
     accel -= speed * (.03f + abs(speed) * m.power / (m.limit * m.limit));
-    float longitudinal = clamp(speed + accel * dt, -13.f, m.limit);
+    bool nitro = &c == cars && boost > 0 && gas > .2;
+    if (nitro)
+      accel += 17;
+    float longitudinal =
+        clamp(speed + accel * dt, -13.f, m.limit + (nitro ? 15.f : 0.f));
     if (!gas && !brake)
       longitudinal *= .993;
     c.yaw += yawRate * dt;
@@ -213,6 +232,24 @@ struct Race : Run {
       me.v = {};
       me.yaw = atan2(-normal[me.segment].z, normal[me.segment].x);
     }
+    boost = max(0.f, boost - dt);
+    for (int i = 0; i < 12; i++) {
+      cooldown[i] = max(0.f, cooldown[i] - dt);
+      if (cooldown[i] > 0 || len(me.p - item(i)) > 1.7f)
+        continue;
+      cooldown[i] = 10;
+      if (i % 2) {
+        me.damage = min(100.f, me.damage + 7);
+        me.v = me.v * .53f;
+        fx(6);
+      } else {
+        if (i % 4)
+          me.damage = max(0.f, me.damage - 22);
+        else
+          boost = 3;
+        pickupSound();
+      }
+    }
     drive(me, max(-k.ly, k.rt), max(k.ly, k.lt), k.lx, k.hand);
     for (int i = 1; i < 4; i++)
       pilot(cars[i], i);
@@ -262,12 +299,15 @@ struct Race : Run {
     auto &m = models[c.id];
     float L = m.length;
     Color paint = mix(m.paint, 0x363436, c.damage * .006f);
-    w.pose({c.p.x, c.body, c.p.z}, c.yaw);
-    auto q = [&](float x, float y, float z) {
-      return Point{x, y + c.roll * x + c.pitch * z, z};
+    auto chassis = [&]() {
+      w.pose({c.p.x, c.body, c.p.z}, c.yaw, atan(c.roll), atan(c.pitch));
     };
+    chassis();
+    auto q = [](float x, float y, float z) { return Point{x, y, z}; };
     auto panel = [&](Point a, Point b, Point d, Point e, Color col,
-                     float shade = 1) { w.quad(a, b, d, e, -1, col, shade); };
+                     float shade = 1, int material = World::Enamel) {
+      w.quad(a, b, d, e, material, col, shade);
+    };
     float rear = c.id == 2 ? -1.57f : -.94f;
     float nose = L - c.damage * .003f;
     float zs[] = {-L, -L + .28f, rear, .54f, 1.18f, nose};
@@ -276,7 +316,8 @@ struct Race : Run {
       float a = zs[i], b = zs[i + 1], ha = heights[i], hb = heights[i + 1];
       float wa = ha > 1 ? .71f : .95f, wb = hb > 1 ? .71f : .95f;
       panel(q(-wa, ha, a), q(wa, ha, a), q(wb, hb, b), q(-wb, hb, b),
-            i == 1 || i == 3 ? 0x233749 : paint);
+            i == 1 || i == 3 ? 0x91aeca : paint, 1,
+            i == 1 || i == 3 ? World::Glass : World::Enamel);
       if (i == 2 || i == 4) {
         for (float u : {-.2f, .08f})
           panel(q(u, ha + .009f, a), q(u + .12f, ha + .009f, a),
@@ -293,14 +334,17 @@ struct Race : Run {
       }
       for (float s : {-1.f, 1.f}) {
         panel(q(s * wa, ha, a), q(s * wb, hb, b), q(s, .8, b), q(s, .8, a),
-              i == 2 ? 0x192d41 : paint, .81);
-        panel(q(s, .8, a), q(s, .8, b), q(s, .38, b), q(s, .38, a), paint, .72);
+              i == 2 ? 0x8299b1 : paint, .81,
+              i == 2 ? World::Glass : World::Enamel);
+        panel(q(s, .8, a), q(s, .8, b), q(s, .38, b), q(s, .38, a), paint, .9,
+              i == 2 ? World::Livery : World::Enamel);
         panel(q(s * 1.006f, .73, a), q(s * 1.006f, .73, b),
               q(s * 1.006f, .77, b), q(s * 1.006f, .77, a),
               mix(paint, white, .54));
         if (i == 2) {
-          w.block({s * 1.01f, .85, .48}, .145, .085, .105, -1, paint);
-          w.block({s * 1.012f, .61, -.55}, .016, .045, .105, -1, ink);
+          w.block({s * 1.01f, .85, .48}, .145, .085, .105, World::Enamel,
+                  paint);
+          w.block({s * 1.012f, .61, -.55}, .016, .045, .105, World::Mesh, ink);
           panel(q(s * .72f, ha, -.36), q(s * .72f, ha, -.29), q(s, .8, -.29),
                 q(s, .8, -.36), 0x0b1820);
         }
@@ -317,27 +361,30 @@ struct Race : Run {
               q(x + .26, .58, z + s * .012f), q(x - .26, .58, z + s * .012f),
               s > 0     ? 0xf0ffff
               : c.brake ? 0xff9880
-                        : 0xd31520);
+                        : 0xff2630,
+              1, World::Lens);
       }
       panel(q(-.44, .47, z + s * .02f), q(.44, .47, z + s * .02f),
-            q(.42, .26, z + s * .02f), q(-.42, .26, z + s * .02f), ink);
+            q(.42, .26, z + s * .02f), q(-.42, .26, z + s * .02f), 0x515465, 1,
+            World::Mesh);
     }
     for (float s : {-1.f, 1.f}) {
       w.block({s * .68f, .26, -L - .03f}, .14, .102, .055, -1, 0x797a82);
-      w.block({s * .68f, .28, -L - .09f}, .11, .064, .02, -1, ink);
+      w.block({s * .68f, .28, -L - .09f}, .11, .064, .02, World::Mesh, ink);
       w.block({s * .68f, .675, -L - .02f}, .23, .032, .012, -1,
               c.brake ? white : 0xff987a);
     }
     w.block({0, .51, -L - .028f}, .22, .12, .02, -1, white);
     if (c.id == 0 || c.id == 1) {
       for (float s : {-1.f, 1.f})
-        w.block({s * .66f, .8, -L + .16f}, .05, .32, .07, -1, ink);
-      w.block({0, 1.12, -L + .16f}, 1.04, .075, .13, -1, paint);
+        w.block({s * .66f, .8, -L + .16f}, .05, .32, .07, World::Mesh, ink);
+      w.block({0, 1.12, -L + .16f}, 1.04, .075, .13, World::Enamel, paint);
     }
     for (int i = 0; i < 4; i++) {
       float side = i % 2 ? 1 : -1, z = i >= 2 ? 1.33f : -1.33f;
-      Point hub = w.transform(
-          {side * .97f, (showroom ? 0 : c.wheel[i] - c.body) + .36f, z});
+      Point hub = w.transform({side * .97f, .36f, z});
+      if (!showroom)
+        hub.y += clamp(c.wheel[i] + .36f - hub.y, -.13f, .10f);
       w.pose(hub, c.yaw + (i >= 2 ? c.steer * .36f : 0));
       for (int j = 0; j < 16; j++) {
         float a = c.spin + j * .392699f, b = a + .392699f;
@@ -345,13 +392,13 @@ struct Race : Run {
           return Point{x * side, radius * cos(t), radius * sin(t)};
         };
         panel(rim(.16, a, .36), rim(.16, b, .36), rim(-.16, b, .36),
-              rim(-.16, a, .36), 0x161721);
+              rim(-.16, a, .36), 0x30323a, 1, World::Tread);
         panel(rim(.16, a, .36), rim(.16, b, .36), rim(.16, b, .255),
               rim(.16, a, .255), 0x10111a);
         panel(rim(.16, a, .255), rim(.16, b, .255), {side * .16f, 0, 0},
               {side * .16f, 0, 0}, j % 2 ? 0xaab5c9 : 0x343947);
       }
-      w.pose({c.p.x, c.body, c.p.z}, c.yaw);
+      chassis();
     }
     w.pose({}, 0);
   }
@@ -410,6 +457,17 @@ struct Race : Run {
             w.tree(edge(i, 15 * s));
           if (i % 5 == 0)
             w.orb(edge(i, 35 * s), 13, 16, 13, 0x4c7250);
+        } else if (track == 2) {
+          if (i % 3 == 0) {
+            Point q = edge(i, s * 11);
+            w.block(q, .32, 8, .32, 19);
+            w.block(q + Point{0, 7, 0}, .37, .34, .37, -1, 0xff2cc9);
+            if (s > 0)
+              w.quad(q + up * 9, edge(i, -11) + up * 9, edge(i, -11) + up * 8.7,
+                     q + up * 8.7, -1, i % 2 ? cyan : 0xe241ff);
+          }
+          if (i % 4 == 0)
+            w.block(edge(i, s * 24), 6, 6 + i % 8, 5, 15);
         } else if (i % 3 == 0) {
           Point p = edge(i, 23 * s);
           for (int h = -4; h < 12 + (i * 13) % 37; h += 9)
@@ -424,13 +482,36 @@ struct Race : Run {
         }
       }
     }
+    for (int i = 0; i < 12; i++)
+      if (cooldown[i] <= 0) {
+        auto q = item(i);
+        if (i % 2) {
+          w.block(q, .83, .86, .47, -1, 0xff521a);
+          for (float y : {.19f, .56f})
+            w.block(q + Point{0, y, 0}, .85, .13, .49, -1, white);
+        } else {
+          q.y += 1.18f + .2f * sin(elapsed * 4);
+          w.pose(q, elapsed * 3);
+          w.orb({}, .59, .59, .59, i % 4 ? 0x56ff99 : cyan);
+          w.block({0, -.08, 0}, .63, .16, .61, -1, ink);
+          if (i % 4)
+            w.block({0, -.4, 0}, .1, .8, .62, -1, white);
+          w.pose({}, 0);
+        }
+      }
     for (int i = 0; i < 4; i++)
       if (len(cars[i].p - eye) < 145 &&
           (i == 0 || dot(cars[i].p - c.p, f) > -1.5f ||
            abs(dot(cars[i].p - c.p, {f.z, 0, -f.x})) > 2.8f))
         vehicle(cars[i]);
     w.present();
-    box(14, 34, 142, 55, ink, 218);
+    for (int j = 0; j < 59; j++)
+      box(0, 29 + j, 172 - j * .5f, 1, mix(0x293b67, ink, j / 59.f), 229);
+    for (int j = 0; j < 7; j++)
+      line(169 + j * 5, 31, 142 + j * 5, 87, j % 2 ? cyan : 0xe855ff);
+    turbo(names[track], 320, 36, 1.55, cyan);
+    if (boost > 0)
+      turbo("N2O  //  " + num(ceil(boost)), 320, 278, 2.4, cyan);
     label("POS  " + num(rank) + " / 4", 85, 41, 1.9, gold);
     label("LAP " + num(clamp(1 + c.progress / N, 1, 2)) + " / 2", 85, 66);
     box(480, 31, 146, 39, ink, 210);
@@ -439,11 +520,18 @@ struct Race : Run {
           553, 42, 1.7);
     box(15, 188, 138, 136, ink, 175);
     map(84, 255, .38);
-    box(415, 245, 210, 78, ink, 214);
-    label((c.speed < -.5 ? "R " : "") + num(abs(c.speed) * 3.6) + " KM/H", 520,
+    for (int j = 0; j < 81; j++)
+      box(445 - j * .58f, 244 + j, 195 + j * .58f, 1,
+          mix(0x311450, ink, j / 81.f), 230);
+    for (int j = 0; j < 30; j++)
+      for (int k = 0; k < 9; k++)
+        box(433 + j * 6 - k * .45f, 288 + k, 4, 1,
+            j < 30 * abs(c.speed) / models[model].limit
+                ? (j > 23 ? 0xff42da : cyan)
+                : 0x444861);
+    turbo((c.speed < -.5 ? "R " : "") + num(abs(c.speed) * 3.6) + " KM/H", 520,
           256, 2.4);
-    box(430, 291, 178, 6, 0x43444e);
-    box(430, 291, 178 * abs(c.speed) / models[model].limit, 6, cyan);
+
     label("DAMAGE " + num(c.damage) + " %", 520, 304, 1.3, gold);
     if (time < 0)
       label(num(1 - int(time)), 320, 99, 7, gold);
@@ -480,7 +568,9 @@ struct Race : Run {
     w.present();
     box(0, 23, 640, 54, ink, 202);
     box(0, 76, 640, 2, cyan);
-    label("Y2K  /  RCR", 120, 37, 2.7, white);
+    for (int i = 0; i < 12; i++)
+      line(268 + i * 7, 30, 240 + i * 7, 74, i % 2 ? cyan : 0xff3dbf);
+    turbo("Y2K / RCR", 120, 36, 3.2, cyan);
     label(screen == Garage   ? "02   MOTOR POOL"
           : screen == Tracks ? "03   CIRCUITS"
           : screen == Home   ? "01   QUICK RACE"

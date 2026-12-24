@@ -1,5 +1,5 @@
 #pragma once
-SDL_Texture *island, *treasure, *beasts, *stride;
+SDL_Texture *structures, *island, *treasure, *beasts, *stride;
 SDL_Texture *wild, *regions;
 void pickupSound();
 struct Depths : Run {
@@ -17,8 +17,11 @@ struct Depths : Run {
       return false;
     return (i + room * 3) % (12 - room) == 6;
   }
-  int item(int i) const {
-    return i % 8 == 3 ? 1 : i % 8 == 5 ? 2 : i % 8 == 7 ? 3 : 0;
+  int item(int i) const { return i % 7 == 3; }
+  float ground(float u) const {
+    float t = fmod(u, 1320.f);
+    float d = abs(t - (875 - room * 55));
+    return 290 - clamp((228 - d) * .35f, 0.f, 50.f + room * 6);
   }
   float trapY(int i) const {
     return 170 + 104 * sin(elapsed * (2.7f + room * .4f) + i);
@@ -36,6 +39,8 @@ struct Depths : Run {
   struct Bug {
     int type, hp;
     float x, y, origin, phase;
+    bool large = false;
+    float stun = 0;
   };
   vector<Bug> bugs;
   float cracks[count] = {};
@@ -56,9 +61,10 @@ struct Depths : Run {
       float a = 335 + i * (370 + room * 14);
       if (gap(round(a / 88)))
         a += 105;
-      int t = room == 0 ? i % 3 : 3 + (room - 1) * 2 + i % 2;
+      int t = room == 0 ? i % 3 : room == 1 ? 3 + i % 2 : 5 + i % 2;
       bugs.push_back({t, i == 12 + room ? 3 : 1, a,
-                      (t == 1 || t == 3) ? 206.f : 290.f, a, i * .37f});
+                      (t == 1 || t == 3) ? 206.f : 290.f, a, i * .37f,
+                      i == 12 + room});
     }
   }
   int kind(int i) { return (i + room) % 4; }
@@ -103,6 +109,7 @@ struct Depths : Run {
       dir = k.dx;
     if (standing >= 0)
       x += px(standing, elapsed) - px(standing, elapsed - 1.f / 60);
+    float prev = ground(x);
     x += k.dx * (wings > 0 ? 4.5f : 3.3f);
     if (k.a && jumps < (wings > 0 ? 3 : 2)) {
       vy = -8;
@@ -114,12 +121,21 @@ struct Depths : Run {
     y += vy;
     standing = -1;
     bool pit = gap(round(x / 88));
-    if (y >= 290 && !pit && old <= 290) {
+    for (int j = 0; j < 4; j++) {
+      float u = 440 + 1320 * j + room * 35, h = 155 + 20 * (j % 2);
+      if (abs(x - u) < 127 && old <= h && y >= h && vy >= 0) {
+        y = h;
+        vy = 0;
+        jumps = 0;
+      }
+    }
+    if ((y >= ground(x) || (old == prev && vy >= 0)) && !pit &&
+        old <= prev + 1) {
       if (vy > 3) {
         landed = .12;
         fx(22);
       }
-      y = 290;
+      y = ground(x);
       vy = 0;
       jumps = 0;
     }
@@ -139,7 +155,7 @@ struct Depths : Run {
     for (int i = 0; i < 9 + room; i++) {
       float u = 741 + i * 483 + room * 34;
       if (i % 2 == 0) {
-        if (abs(x - u) < 23 && y > 266)
+        if (abs(x - u) < 23 && y > ground(u) - 24)
           hurt();
       } else if (abs(x - u) < 38 && abs(y - 31 - trapY(i)) < 46)
         hurt();
@@ -151,13 +167,8 @@ struct Depths : Run {
         pickupSound();
         switch (item(i)) {
         case 1:
-          hp = min(8, hp + 3);
-          break;
-        case 2:
+          hp = min(8, hp + 2);
           wings = 9;
-          break;
-        case 3:
-          shield = true;
           break;
         default:
           if (++shells % 5 == 0)
@@ -196,11 +207,17 @@ struct Depths : Run {
 
     for (auto &b : bugs)
       if (b.hp && abs(b.x - x) < 560) {
+        if (b.stun > 0) {
+          b.stun -= .01667f;
+          continue;
+        }
+        if (b.type != 1 && b.type != 3)
+          b.y = ground(b.x);
         float side = x > b.x ? 1 : -1;
         if (b.phase < 2.05f && b.phase + .01667f >= 2.05f && abs(x - b.x) < 250)
           fx(17 + b.type % 4);
         b.phase = fmod(b.phase + .01667f, 2.6f);
-        float top = b.y - (b.hp > 1 ? 80 : 49);
+        float top = b.y - (b.large ? 80 : 49);
         bool stomp = vy > 0 && old <= top + 4 && y >= top && abs(x - b.x) < 32;
         float dx = (b.x - x) * dir;
         if (stomp || (attack > 0 && dx >= -8 && dx < reach() + 23 &&
@@ -214,7 +231,8 @@ struct Depths : Run {
             attack = 0;
           if (--b.hp == 0)
             continue;
-          b.x += dir * 40;
+          b.stun = .32f;
+          b.x += dir * 30;
           cool = .35;
         }
 
@@ -230,9 +248,9 @@ struct Depths : Run {
           b.y = 201 + 12 * sin(elapsed * 4) +
                 76 * max(0.f, 1 - abs(b.phase - 2.33f) * 3.5f);
         if (b.type == 5)
-          b.y = 290 - 84 * max(0.f, sin(b.phase * 4));
+          b.y = ground(b.x) - 84 * max(0.f, sin(b.phase * 4));
         if (b.type == 4)
-          b.y = 238 + 50 * cos(b.phase * 3);
+          b.y = ground(b.x) - 24 * max(0.f, sin(b.phase * 4));
         if (cool <= 0 &&
             abs(x - b.x) < (b.type == 2 && b.phase > 2 ? 55 : 28) &&
             abs(y - b.y) < 44) {
@@ -289,7 +307,7 @@ struct Depths : Run {
         sole = .93f;
       if (tex == wild && f >= 12) {
         float top[] = {.11f, .17f, .16f, .13f};
-        y = (size > 90 ? 290.f : y - 47) - top[f - 12] * size + size;
+        y = (size > 90 ? y - 89 : y - 47) - top[f - 12] * size + size;
       }
       if (tex == idle || tex == stride || (tex == motion && f < 8) ||
           (tex == wild && f < 4))
@@ -316,10 +334,26 @@ struct Depths : Run {
       label("LEFT / RIGHT    A   ENTER STAGE", 320, 308);
       return;
     }
+    for (int j = 0; j < 4; j++) {
+      float u = 440 + 1320 * j + room * 35 - cam, h = 155 + 20 * (j % 2);
+      SDL_FRect src{512.f * room, 0, 512, 539}, dst{u + 86, 81, 197, 210};
+      SDL_RenderTexture(r, structures, &src, &dst);
+      src = {512.f * room, 608, 512, 400};
+      dst = {u - 130, h - (room ? 28.f : 36.f), 260, 112};
+      SDL_RenderTexture(r, structures, &src, &dst);
+    }
     for (int i = int(cam / 88); i < cam / 88 + 9; i++) {
       if (gap(i))
         continue;
-      frame(wild, 12, i * 88 - cam, 379, 101, false, 104);
+      for (int j = 0; j < 4; j++) {
+        float wx = i * 88 - 44 + j * 22;
+        float gy = ground(wx + 11);
+        SDL_Rect clip{int(wx - cam), 0, 23, 360};
+        SDL_SetRenderClipRect(r, &clip);
+        for (int dy = 0; dy < 2; dy++)
+          frame(wild, 12, i * 88 - cam, gy + 89 + dy * 66, 101, false, 104);
+        SDL_SetRenderClipRect(r, nullptr);
+      }
     }
     for (int i = 1; i <= 4; i++)
       frame(treasure, 14, (i == 4 ? end() - 45 : 1320 * i) - cam, 290,
@@ -327,7 +361,7 @@ struct Depths : Run {
     for (int i = 0; i < 9 + room; i++) {
       float z = 741 + i * 483 + room * 34 - cam;
       if (i % 2 == 0)
-        frame(treasure, 12, z, 295, 45);
+        frame(treasure, 12, z, ground(z + cam) + 5, 45);
       else {
         float h = trapY(i);
         line(z, 23, z, h, ink);
@@ -344,19 +378,26 @@ struct Depths : Run {
               false, 113);
       if (!(loot >> i & 1)) {
         int t = item(i);
-        frame(t          ? treasure
+        frame(t          ? beasts
               : spin % 2 ? stride
                          : motion,
-              t ? (t - 1) * 4 + cycle : 12 + spin / 2, u,
+              t ? 12 + cycle : 12 + spin / 2, u,
               h - 7 + 5 * sin(elapsed * 4 + i), 33);
       }
     }
     for (auto b : bugs)
       if (b.hp && abs(b.x - x) < 550) {
         bool flip = b.x > x;
+        bool red = b.stun > 0 && int(b.stun * 22) % 2;
+        for (auto tex : {wild, motion, stride, beasts})
+          SDL_SetTextureColorMod(tex, 255, red ? 65 : 255, red ? 65 : 255);
+        int state = b.stun > 0       ? 3
+                    : b.phase > 2.05 ? 2
+                    : b.phase > 1.6  ? 0
+                                     : cycle % 2;
         if (b.type >= 3)
-          frame(beasts, (b.type - 3) * 4 + cycle, b.x - cam, b.y,
-                b.hp > 1 ? 97 : 67, flip);
+          frame(beasts, (b.type == 6 ? 1 : b.type - 3) * 4 + state, b.x - cam,
+                b.y, b.large ? 97 : 67, !flip);
         else
           frame(b.type     ? wild
                 : spin % 2 ? stride
@@ -364,7 +405,9 @@ struct Depths : Run {
                 b.type ? 8 + (b.type - 1) * 2 +
                              (b.type == 2 ? int(b.phase > 2) : cycle % 2)
                        : 8 + spin / 2,
-                b.x - cam, b.y, b.hp > 1 ? 98 : 63, flip);
+                b.x - cam, b.y, b.large ? 98 : 63, flip);
+        for (auto tex : {wild, motion, stride, beasts})
+          SDL_SetTextureColorMod(tex, 255, 255, 255);
         if (b.phase > 1.6 && b.phase < 2.05)
           label("!", b.x - cam, b.y - 79, 2, gold);
       }
@@ -376,12 +419,13 @@ struct Depths : Run {
             y - 30 * sin(min(1.f, death) * 3.14f), 74, dir < 0);
     else if (cool <= 0 || int(cool * 12) % 2) {
       if (attack > 0) {
+        frame(idle, 0, u, y, 72, dir < 0);
         float end = u + dir * (20 + reach());
         for (int j = 0; j < 7; j++)
-          line(u + dir * 15, y - 42 + j, end, y - 42 + j,
+          line(u + dir * 16, y - 48 + j, end, y - 48 + j,
                j < 2 ? 0xffc6bb : 0xdd384e);
-        oval(end, y - 39, 7, 5, 0xfa6b73);
-        frame(wild, 3, u, y, 74, dir < 0);
+        oval(end, y - 45, 7, 5, 0xfa6b73);
+
       } else if (!moving && vy == 0) {
         static int frames[] = {0, 0, 1, 2, 2, 1, 0, 3};
         frame(idle, frames[int(elapsed * 5) % 8], u, y, 72, dir < 0);
@@ -401,9 +445,9 @@ struct Depths : Run {
     frame(motion, 12 + cycle, 36, 72, 34);
     label(num(shells), 78, 48, 1.9, gold);
     for (int i = 0; i < hp; i++)
-      frame(treasure, 0, 104 + i * 17, 66, 20);
+      frame(idle, 0, 105 + i * 17, 65, 20);
     if (wings > 0) {
-      frame(treasure, 4 + cycle, 271, 75, 39);
+      frame(beasts, 12 + cycle, 271, 75, 39);
       label(num(ceil(wings)), 300, 48, 1.6, gold);
     }
     box(416, 47, 194, 7, ink);
