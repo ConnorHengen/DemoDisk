@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <iostream>
 #include <variant>
-using Game = variant<Arcana, Station, Course, Quest, Depths>;
+using Game = variant<Arcana, Station, Course, Valley, Depths>;
 Game game;
 enum Mode { Boot, Menu, Card, Play, End, Movie, Settings, Pause };
 Mode mode = Boot;
@@ -21,6 +21,16 @@ SDL_AudioStream *stream;
 Uint8 *wav;
 Uint32 length;
 int track = -1;
+SDL_AudioStream *effect = nullptr;
+Uint8 *chime = nullptr;
+Uint32 bytes = 0;
+void pickupSound() {
+  if (effect) {
+    SDL_SetAudioStreamGain(effect, .085f * volume);
+    SDL_ClearAudioStream(effect);
+    SDL_PutAudioStreamData(effect, chime, bytes);
+  }
+}
 float frameMs = 16;
 void sound(int i) {
   if (test)
@@ -63,11 +73,13 @@ void start() {
     game.emplace<Station>();
     break;
   case 2:
+    game.emplace<Valley>().riding = true;
+    break;
   case 5:
     game.emplace<Course>().city = slot == 5;
     break;
   case 3:
-    game.emplace<Quest>();
+    game.emplace<Valley>();
     break;
   case 4:
     game.emplace<Depths>();
@@ -159,6 +171,9 @@ void tick(Input k, bool back, bool any) {
     else if (k.a) {
       if (auto p = get_if<Course>(&game); p && p->freeRide) {
         p->result = 0;
+        change(Play);
+      } else if (auto v = get_if<Valley>(&game); v && v->won) {
+        v->result = 0;
         change(Play);
       } else
         start();
@@ -278,6 +293,7 @@ bool courseTest(bool city) {
   }
   return g.result == 1 && g.freeRide;
 }
+#include "play_tests.hpp"
 bool smoke() {
   auto capture = [](string name) {
     if (!SDL_getenv("DEMO_CAPTURE"))
@@ -292,6 +308,71 @@ bool smoke() {
     paint();
     capture("frame" + num(frame++));
   };
+  if (SDL_getenv("DEMO_FEATURES")) {
+    for (int i = 1; i <= 4; i++) {
+      slot = i;
+      start();
+      change(Play);
+      for (int j = 0; j < 240; j++) {
+        Input k;
+        if (i == 1) {
+          auto &g = get<Station>(game);
+          if (j == 55) {
+            g.p = {-6, 0, 5};
+            g.pitch = .01;
+          }
+          if (j == 170) {
+            g.p = {0, 0, 18.6};
+            g.yaw = 0;
+            g.pitch = 0;
+          }
+          k.fire = j == 6;
+          k.aim = j < 28;
+          k.ly = j >= 55 ? -1 : 0;
+          k.use = j == 170;
+          k.rx = j >= 139 && j < 170 ? 1 : 0;
+        }
+        if (i == 2) {
+          k.b = j == 1;
+          k.a = j == 20 || j == 82;
+          k.use = j == 36;
+          k.ly = j >= 45 ? -1 : 0;
+          k.rx = j > 115 ? -.47 : 0;
+        }
+        if (i == 3) {
+          k.use = j == 5 || j == 190;
+          k.ly = j >= 20 && j < 190 ? -1 : 0;
+          k.a = j == 198;
+          k.b = j == 225;
+          k.rx = j >= 190 ? .4 : 0;
+        }
+        if (i == 4) {
+          auto &g = get<Depths>(game);
+          if (j == 95) {
+            g.enter(6);
+            g.x = 245;
+            g.y = 290;
+            g.vy = 0;
+          }
+          if (j == 180) {
+            g.enter(11);
+            g.x = 335;
+            g.y = 290;
+            g.vy = 0;
+            g.hp = 1;
+            g.cool = 0;
+          }
+          k.dx = (j > 20 && j < 95) || (j > 120 && j < 180);
+          k.a = j == 32;
+          k.b = j == 104;
+        }
+        tick(k, false, false);
+        if (j % 4 == 0)
+          record();
+      }
+    }
+    return true;
+  }
   mode = Menu;
   if (video)
     for (int i = 0; i < 120; i++) {
@@ -327,6 +408,10 @@ bool smoke() {
         Input motionInput;
         motionInput.a = j == 0 || (i == 0 && j == 48) || (i == 4 && j == 72);
         motionInput.dy = -1;
+        motionInput.ly = -1;
+        motionInput.rx = i == 1 ? -.16f : .24f;
+        motionInput.fire = i == 1;
+        motionInput.use = i == 3 && j == 0;
         motionInput.dx = i == 4 ? 1 : 0;
         tick(motionInput, false, false);
         if (video && j % 3 == 0)
@@ -336,6 +421,35 @@ bool smoke() {
       }
       paint();
       capture("move" + num(i));
+      if (SDL_getenv("DEMO_CAPTURE")) {
+        if (i == 1) {
+          auto &g = get<Station>(game);
+          g.p = {0, 0, 22};
+          g.yaw = 0;
+          g.power = true;
+          paint();
+          capture("yard");
+          g.p = {-6, 4, 14};
+          g.yaw = 2.7;
+          paint();
+          capture("deck");
+        }
+        if (i == 4) {
+          auto &g = get<Depths>(game);
+          g.enter(6);
+          g.x = 200;
+          g.y = 290;
+          g.attack = .16;
+          g.cool = 0;
+          paint();
+          capture("tongue");
+          g.enter(11);
+          g.attack = 0;
+          g.death = .45;
+          paint();
+          capture("death");
+        }
+      }
       tick({}, true, true);
       if (mode != Pause)
         return false;
@@ -359,23 +473,13 @@ bool smoke() {
   pickup.tick({});
   if (pickup.shells != 1)
     return false;
-  pickup.enemy = 0;
-  for (int i = 0; i < 530; ++i)
+  pickup.bugs.clear();
+  for (int i = 0; i < 530; i++)
     pickup.tick({.dx = 1});
   if (pickup.room != 1)
     return false;
-  Station st;
-  for (int i = 0; i < 5; i++) {
-    st.x = st.tx[i] + .5;
-    st.y = st.ty[i] + .5;
-    st.dial = st.codes[i];
-    st.tick({.a = true});
-  }
-  Depths d;
-  d.enter(14);
-  d.enemy = 1;
-  d.x = d.foe;
-  d.tick({.b = true});
+  if (!playTests())
+    return false;
   Course c;
   c.route = 1;
   c.gate = 12;
@@ -383,16 +487,12 @@ bool smoke() {
   c.dist = 1080;
   c.mounted = true;
   c.tick({});
-  Quest q;
-  q.stage = 6;
-  q.enemy = 1;
-  q.tick({.b = true});
   Arcana a;
   a.stage = 8;
   a.foe = 1;
   a.tick({.a = true});
-  return courseTest(true) && courseTest(false) && st.result == 1 &&
-         d.result == 1 && c.result == 1 && q.result == 1 && a.result == 1;
+  return courseTest(true) && courseTest(false) && c.result == 1 &&
+         a.result == 1;
 }
 int main(int argc, char **argv) {
   string direct, backend;
@@ -460,6 +560,19 @@ int main(int argc, char **argv) {
                                    SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
   SDL_SetRenderVSync(r, 1);
+  SDL_AudioSpec spec;
+  if (!SDL_LoadWAV("assets/pickup.wav", &spec, &chime, &bytes))
+    return 6;
+  if (!test) {
+    effect = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                       nullptr, nullptr);
+    if (effect)
+      SDL_ResumeAudioStreamDevice(effect);
+  }
+  wild = load("assets/wild.png");
+  regions = load("assets/regions.png");
+  if (!wild || !regions)
+    return 6;
   motion = load("assets/motion.png");
   jungle = load("assets/jungle.png");
   terminal = load("assets/terminal.png");
@@ -473,6 +586,8 @@ int main(int argc, char **argv) {
     return 6;
   if (test) {
     bool ok = smoke();
+    SDL_DestroyAudioStream(effect);
+    SDL_free(chime);
     stbi_image_free(world.tex);
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(window);
@@ -508,7 +623,13 @@ int main(int argc, char **argv) {
       if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         any = true;
         auto c = e.key.key;
-        k.a |= c == SDLK_RETURN || c == SDLK_SPACE || c == SDLK_A;
+        k.a |= c == SDLK_RETURN || c == SDLK_SPACE ||
+               (c == SDLK_A && !(mode == Play && slot >= 1 && slot <= 3));
+        k.use |= c == SDLK_E;
+        if (slot == 1 && mode == Play) {
+          k.b |= c == SDLK_R;
+          k.x |= c == SDLK_F;
+        }
         k.b |= c == SDLK_B || c == SDLK_Z;
         k.x |= c == SDLK_X;
         back |= c == SDLK_ESCAPE;
@@ -519,9 +640,11 @@ int main(int argc, char **argv) {
         k.a |= c == SDL_GAMEPAD_BUTTON_SOUTH;
         k.b |= c == SDL_GAMEPAD_BUTTON_EAST;
         k.x |= c == SDL_GAMEPAD_BUTTON_WEST;
+        k.use |= c == SDL_GAMEPAD_BUTTON_NORTH;
         back |= c == SDL_GAMEPAD_BUTTON_START || c == SDL_GAMEPAD_BUTTON_BACK;
       }
-      if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+      if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+          !(mode == Play && slot == 1)) {
         any = true;
         int x = e.button.x, y = e.button.y;
         if (e.button.button == SDL_BUTTON_LEFT && mode == Menu &&
@@ -551,6 +674,29 @@ int main(int argc, char **argv) {
                 SDL_GAMEPAD_AXIS_LEFTY, 1) -
            held(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP,
                 SDL_GAMEPAD_AXIS_LEFTY, -1);
+    auto axis = [&](SDL_GamepadAxis a) {
+      float t = pad ? SDL_GetGamepadAxis(pad, a) / 32768.f : 0;
+      return copysign(max(0.f, (abs(t) - .15f) / .85f), t);
+    };
+    k.lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
+    k.ly = axis(SDL_GAMEPAD_AXIS_LEFTY);
+    k.rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
+    k.ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    if (!k.lx)
+      k.lx = k.dx;
+    if (!k.ly)
+      k.ly = k.dy;
+    if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_D])
+      k.lx = keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A];
+    if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_S])
+      k.ly = keys[SDL_SCANCODE_S] - keys[SDL_SCANCODE_W];
+    k.rx += keys[SDL_SCANCODE_L] - keys[SDL_SCANCODE_J];
+    k.ry += keys[SDL_SCANCODE_K] - keys[SDL_SCANCODE_I];
+    auto buttons = SDL_GetMouseState(nullptr, nullptr);
+    k.aim = axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > .1f ||
+            keys[SDL_SCANCODE_LSHIFT] || (buttons & SDL_BUTTON_RMASK);
+    k.fire = axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > .1f ||
+             keys[SDL_SCANCODE_LCTRL] || (buttons & SDL_BUTTON_LMASK);
     int direction = k.dx ? k.dx : k.dy;
     if (direction != previous && direction)
       k.step = direction;
@@ -562,7 +708,8 @@ int main(int argc, char **argv) {
     while (lag >= 1. / 60) {
       tick(k, back, any);
       lag -= 1. / 60;
-      k = {k.dx, k.dy};
+      k.a = k.b = k.x = k.use = false;
+      k.step = 0;
       any = back = false;
     }
     sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6 ? 6
@@ -577,6 +724,8 @@ int main(int argc, char **argv) {
   SDL_DestroyAudioStream(stream);
   SDL_free(wav);
   SDL_CloseGamepad(pad);
+  SDL_DestroyAudioStream(effect);
+  SDL_free(chime);
   stbi_image_free(world.tex);
   SDL_DestroyRenderer(r);
   SDL_DestroyWindow(window);

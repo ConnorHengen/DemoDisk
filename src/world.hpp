@@ -14,7 +14,18 @@ struct World {
   int width, height;
   unsigned pixels[w * h];
   float depths[w * h];
-  Point eye;
+  Point eye, pivot{};
+  float rotation = 0, focal = 240;
+  void pose(Point anchor, float yaw) {
+    pivot = anchor;
+    rotation = yaw;
+  }
+  Point transform(Point p) const {
+    if (rotation == 0)
+      return p + pivot;
+    return pivot + Point{p.x * cos(rotation) + p.z * sin(rotation), p.y,
+                         p.z * cos(rotation) - p.x * sin(rotation)};
+  }
   float cs, sn, cp, sp, farZ;
   Color fog;
   bool torch = false;
@@ -30,6 +41,8 @@ struct World {
   void begin(Point p, float yaw, float pitch, Color top, Color horizon,
              float range, bool light = false) {
     eye = p;
+    focal = 240;
+    pose({}, 0);
     cs = cos(yaw);
     sn = sin(yaw);
     cp = cos(pitch);
@@ -50,15 +63,15 @@ struct World {
     float u, v;
   };
   Vertex view(Point p, float u, float v) {
-    p = p - eye;
+    p = transform(p) - eye;
     float z = p.z * cs + p.x * sn;
     return {{p.x * cs - p.z * sn, p.y * cp + z * sp, z * cp - p.y * sp}, u, v};
   }
   void triangle(Vertex a, Vertex b, Vertex c, int tile, Color tint,
                 float shade) {
-    auto project = [](Vertex q) {
+    auto project = [this](Vertex q) {
       float d = 1 / q.p.z;
-      return Point{240 + 240 * q.p.x * d, 135 - 240 * q.p.y * d, d};
+      return Point{240 + focal * q.p.x * d, 135 - focal * q.p.y * d, d};
     };
     auto A = project(a), B = project(b), C = project(c);
     int l = max(0, int(min({A.x, B.x, C.x}))),
