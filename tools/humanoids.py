@@ -62,7 +62,7 @@ def build(role,cloth,skin):
     doc['buffers']=[dict(byteLength=len(data))]
     header=json.dumps(doc,separators=(',',':')).encode()
     header+=b' '*(-len(header)%4)
-    pathlib.Path('assets',role+'.glb').write_bytes(struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(data),len(header),b'JSON')+header+struct.pack('<I4s',len(data),b'BIN\0')+data)
+    pathlib.Path('games/station/assets',role+'.glb').write_bytes(struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(data),len(header),b'JSON')+header+struct.pack('<I4s',len(data),b'BIN\0')+data)
 build('scientist',0xe5f1f4,0xb97d5d)
 build('security',0x506179,0x292934)
 build('infected',0x596a44,0x959560)

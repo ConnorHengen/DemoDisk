@@ -1,6 +1,8 @@
 #pragma once
 SDL_Texture *sheets[3];
 struct Arcana : Run {
+  bool binder = false;
+  int page = 0, lastSuit = -1, chain = 0;
   enum Phase { Packs, Draft, Duel } phase = Packs;
   struct Card {
     int id, deck, rarity;
@@ -104,6 +106,22 @@ struct Arcana : Run {
   void battle() {
     phase = Duel;
     hero = {};
+    lastSuit = -1;
+    chain = 0;
+    switch (companion) {
+    case 0:
+      hero.guard = 5;
+      break;
+    case 1:
+      hero.life += 8;
+      break;
+    case 2:
+      hero.strength++;
+      break;
+    default:
+      hero.guard = 3;
+      hero.life += 4;
+    }
     cpu = {};
     cpu.life += stage * 9;
     cpu.strength += stage;
@@ -124,6 +142,83 @@ struct Arcana : Run {
   }
   static void apply(Card c, Creature &self, Creature &other) {
     int v = power(c);
+    // Major Arcana add a signature effect to the printed base action.
+    switch (c.id) {
+    case 0:
+      self.venom = 0;
+      break;
+    case 1:
+      self.guard += self.strength;
+      break;
+    case 2:
+      self.guard += other.venom;
+      break;
+    case 3:
+      self.life = min(75, self.life + 4);
+      break;
+    case 4:
+      self.strength++;
+      break;
+    case 5:
+      self.venom = max(0, self.venom - 3);
+      break;
+    case 6:
+      self.life = min(75, self.life + self.strength);
+      break;
+    case 7:
+      damage(other, self.strength);
+      break;
+    case 8:
+      self.strength += self.life < 30 ? 3 : 1;
+      break;
+    case 9:
+      self.guard += self.life / 10;
+      break;
+    case 10:
+      self.guard += other.guard / 2;
+      break;
+    case 11:
+      damage(other, other.strength);
+      break;
+    case 12:
+      if (self.life > 5) {
+        self.life -= 4;
+        self.strength += 3;
+      }
+      break;
+    case 13:
+      if (other.life < 14)
+        other.life = 0;
+      break;
+    case 14:
+      self.life = min(75, self.life + self.venom);
+      self.venom = 0;
+      break;
+    case 15:
+      self.venom++;
+      other.venom += 2;
+      break;
+    case 16:
+      other.guard = 0;
+      break;
+    case 17:
+      self.guard += 4;
+      break;
+    case 18:
+      other.strength = max(1, other.strength - 1);
+      break;
+    case 19:
+      self.life = min(75, self.life + 5);
+      self.guard += 2;
+      break;
+    case 20:
+      damage(other, other.venom * 2);
+      break;
+    case 21:
+      other.life -= 3;
+      self.guard += 3;
+      break;
+    }
     switch (c.id % 6) {
     case 0:
       self.life = min(75, self.life + v);
@@ -150,6 +245,15 @@ struct Arcana : Run {
     flash = max(0.f, flash - .01667f);
     deal += .01667;
     if (phase == Packs) {
+      if (k.use) {
+        binder = !binder;
+        fx(36);
+        return;
+      }
+      if (binder) {
+        page = (page + 78 + k.step) % 78;
+        return;
+      }
       theme = (theme + 3 + k.step) % 3;
       if (k.x)
         companion = (companion + 1) % 4;
@@ -163,6 +267,9 @@ struct Arcana : Run {
     if (phase == Draft) {
       if (k.a) {
         deck.push_back(offer[pick]);
+        auto kept = offer[pick];
+        records.cards[kept.id] |= 1 << kept.rarity;
+        save();
         offer.erase(offer.begin() + pick);
         fx(37);
         pick = 0;
@@ -183,7 +290,33 @@ struct Arcana : Run {
     if (k.a) {
       Card c = hand[pick];
       apply(c, hero, cpu);
-      report = effect(c);
+      int suit = c.id < 22 ? 4 : (c.id - 22) / 14;
+      chain = lastSuit == suit ? chain + 1 : 1;
+      lastSuit = suit;
+      string bonuses[] = {"BURN", "MEND", "CURSE", "ARMOUR", "FATE"};
+      switch (suit) {
+      case 0:
+        damage(cpu, chain);
+        break;
+      case 1:
+        hero.life = min(75, hero.life + chain);
+        break;
+      case 2:
+        cpu.venom += chain;
+        break;
+      case 3:
+        hero.guard += chain * 2;
+        break;
+      case 4:
+        if (chain > 1)
+          draws = 1;
+        break;
+      }
+      if (chain == 3) {
+        damage(cpu, 8);
+        fx(49);
+      }
+      report = bonuses[suit] + " X" + num(chain) + "  " + effect(c);
       hand.erase(hand.begin() + pick);
       pick = 0;
       energy--;
@@ -191,6 +324,8 @@ struct Arcana : Run {
       flash = .4;
     }
     if ((k.b || !energy) && cpu.life > 0) {
+      lastSuit = -1;
+      chain = 0;
       damage(cpu, hero.strength + cpu.venom);
       if (cpu.life > 0) {
         Card enemy = randomCard(stage % 3);
@@ -213,7 +348,7 @@ struct Arcana : Run {
       else {
         opened = 2;
         phase = Packs;
-        fx(4);
+        fx(49);
       }
     }
   }
@@ -238,7 +373,8 @@ struct Arcana : Run {
     SDL_RenderTexture(r, clay, &src, &dst);
   }
   void paint() {
-    sky(0x110c26, themeColor(theme));
+    SDL_RenderTexture(r, altar, nullptr, nullptr);
+    box(0, 0, 640, 360, themeColor(theme), 68);
     string names[] = {"VESPER", "TIDAL", "EMBER"};
     if (phase == Packs) {
       label("ARCANA   /   CHOOSE A PACK", 320, 39, 2.1, gold);
@@ -250,8 +386,29 @@ struct Arcana : Run {
         label(names[i], x, y + 128, 1.7);
       }
       creature(companion, 0, 103, 326, 68);
-      label("X  FAMILIAR    A OPEN   " + num(opened) + " / 3", 338, 278, 1.55,
-            gold);
+      if (binder) {
+        box(30, 26, 580, 302, ink, 252);
+        int total = count_if(begin(records.cards), end(records.cards),
+                             [](int v) { return v != 0; });
+        label("ARCANA ARCHIVE   " + num(total) + " / 78", 320, 44, 2, gold);
+        int mask = records.cards[page];
+        if (mask)
+          show({page, theme,
+                mask & 4   ? 2
+                : mask & 2 ? 1
+                           : 0},
+               320, 85, 1.25, true);
+        else
+          label("UNDISCOVERED", 320, 155, 2);
+        label("< " + num(page + 1) + " " + title(page) + " >", 320, 248, 1.6);
+        label(string(mask & 1 ? "REGULAR  " : "") +
+                  (mask & 2 ? "SPECIAL  " : "") + (mask & 4 ? "HOLO" : ""),
+              320, 273, 1.4, cyan);
+        label("Y RETURN", 320, 303);
+        return;
+      }
+      label("Y BINDER   X  FAMILIAR    A OPEN   " + num(opened) + " / 3", 338,
+            278, 1.55, gold);
       label("DECK " + num(deck.size()) + "    CHOOSE THREE CARDS PER PACK", 338,
             306, 1.3);
       return;
@@ -284,6 +441,16 @@ struct Arcana : Run {
       show(cards[i], x, y, phase == Draft ? 1.f : .86f, i == pick);
     }
     Card c = cards[pick];
+    if (c.id < 22) {
+      static const char *traits[] = {
+          "CLEANSE",      "ATK TO ARMOUR", "VENOM WARD",  "HEAL 4",
+          "ATK +1",       "PURGE 3",       "ATK HEAL",    "EXTRA HIT",
+          "LOW HP FURY",  "LIFE WARD",     "COPY ARMOUR", "REFLECT ATK",
+          "4 HP FOR ATK", "EXECUTE <14",   "PURGE HEAL",  "DUAL VENOM",
+          "SHATTER",      "ARMOUR +4",     "WEAKEN",      "HEAL + WARD",
+          "VENOM BURST",  "PIERCE + WARD"};
+      label(traits[c.id], 320, phase == Draft ? 118 : 142, 1.25, gold);
+    }
     string rarity[] = {"REGULAR", "SPECIAL", "HOLO"};
     label(rarity[c.rarity] + "   /   " + title(c.id) +
               (c.id % 6 < 3 ? "   SELF" : "   ENEMY"),

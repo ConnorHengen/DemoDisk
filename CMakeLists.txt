@@ -15,7 +15,13 @@ else()
   set(ASSETS "$<TARGET_FILE_DIR:DemoDisk>/assets")
 endif()
 add_custom_target(content ALL COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/assets" "${ASSETS}")
+target_include_directories(DemoDisk PRIVATE src)
+foreach(game IN ITEMS arcana station valley hockey depths racing summit yokai)
+  add_custom_command(TARGET content POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${PROJECT_SOURCE_DIR}/games/${game}/assets" "${ASSETS}" VERBATIM)
+endforeach()
 enable_testing()
 add_test(NAME smoke COMMAND DemoDisk --self-test)
 
-target_sources(DemoDisk PRIVATE hockey/third_party/stb_vorbis.c)
+target_sources(DemoDisk PRIVATE games/hockey/third_party/stb_vorbis.c)

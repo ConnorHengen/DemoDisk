@@ -2,6 +2,8 @@
 struct Valley : Run {
   bool riding = false, started = false, won = false;
   Mount mount;
+  float gaitSpeed = 0;
+  Valley() { mount.level = clamp(records.trust, 0, 4); }
   bool stable = false, training = false;
   int jumpsMade = 0;
   float hoof = 0, sprint = 0, carrots[8] = {}, swing = 0;
@@ -65,6 +67,10 @@ struct Valley : Run {
     return "";
   }
   void tick(Input k) {
+    if (records.trust != mount.level) {
+      records.trust = mount.level;
+      save();
+    }
     yaw += k.rx * .049f;
     pitch = clamp(pitch + k.ry * .031f, .06f, 1.05f);
     display -= .01667f;
@@ -114,6 +120,14 @@ struct Valley : Run {
             ? (mount.energy > 0 ? (sprint > 0 ? 17 : 8) + mount.level : 5)
             : 4.8f;
     Point next = p + delta * (speed / 60);
+    if (mount.mounted) {
+      float desired = speed * strength;
+      gaitSpeed += clamp(desired - gaitSpeed, -.48f, .26f);
+      next = p + Point{sin(facing), 0, cos(facing)} * (gaitSpeed / 60);
+      if (!clear(next))
+        gaitSpeed *= .5f;
+    } else
+      gaitSpeed = 0;
     if (clear({next.x, 0, p.z}))
       p.x = next.x;
     if (clear({p.x, 0, next.z}))
@@ -145,7 +159,7 @@ struct Valley : Run {
           facing = horseYaw;
         }
       } else {
-        mount.speed = speed * strength;
+        mount.speed = gaitSpeed;
         mount.dist += mount.speed / 60;
         hoof -= .01667;
         if (hoof <= 0 && mount.speed > .6) {
@@ -168,6 +182,12 @@ struct Valley : Run {
             if (++jumpsMade == 3) {
               training = false;
               mount.level = 4;
+              int ticks = int(clock * 100);
+              if (!records.rails || ticks < records.rails)
+                records.rails = ticks;
+              records.trust = 4;
+              save();
+              fx(50);
               tell("GOLD CUP   MAX TRUST");
             }
           }
@@ -247,8 +267,9 @@ struct Valley : Run {
     }
     Point eye = origin + back * length;
     eye.y = max(eye.y, land(eye.x, eye.z) + .55f);
-    w.begin(eye, yaw, pitch, riding ? 0x5289ce : 0x695981,
-            riding ? 0xfff3cc : 0xffc697, 78);
+    float dusk = .5f - .5f * cos(elapsed * .02618f);
+    w.begin(eye, yaw, pitch, mix(0x5289ce, 0x382659, dusk),
+            mix(0xfff3cc, 0xff8052, dusk), 78);
     for (int i = -14; i < 14; i++)
       for (int j = -14; j < 14; j++) {
         float x = i * 4, z = j * 4;
@@ -319,6 +340,17 @@ struct Valley : Run {
           oval(30 + 34 * i, 53, 6, 6, ink);
       }
       icon(1, 201, 54, 34);
+      if (mount.mounted)
+        label(gaitSpeed < .3   ? "REST"
+              : gaitSpeed < 4  ? "WALK"
+              : gaitSpeed < 7  ? "TROT"
+              : gaitSpeed < 13 ? "CANTER"
+                               : "GALLOP",
+              530, 62, 1.25, gold);
+      if (records.rails && distance(p, guide) < 3)
+        label("RAILS PB " + num(records.rails / 100) + "." +
+                  num(records.rails % 100) + " S",
+              480, 92, 1.3);
       label(num(mount.level), 235, 46, 1.7, gold);
       if (training || started) {
         icon(3, 316, 55, 40);

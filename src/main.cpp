@@ -3,12 +3,13 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #include "stb_image.h"
-
 #include "games.hpp"
-#include "summit.hpp"
-#include "yokai.hpp"
+
+#include "../games/summit/summit.hpp"
+#include "../games/yokai/yokai.hpp"
 #include <filesystem>
 #include <iostream>
+#include <span>
 #include <variant>
 using Game = variant<Arcana, Station, Race, Valley, Depths, Summit, Yokai>;
 Game game;
@@ -17,7 +18,38 @@ Mode mode = Boot;
 float timer = 0, angle = 1.8, target = -1.570796;
 int slot = 0, completed = 0, volume = 5;
 bool running = true, debug = false, scan = false, test = false;
-string savePath;
+string savePath, basePath;
+int profile = 0, option = 0, music = 8, sensitivity = 10, deadzone = 15;
+bool invert = false;
+void loadProfile(int index) {
+  profile = index;
+  savePath = basePath + (index ? num(index + 1) : "");
+  completed = unlocked = 0;
+  volume = 5;
+  scan = invert = false;
+  music = 8;
+  sensitivity = 10;
+  deadzone = 15;
+  records = {};
+  ifstream in(savePath);
+  in >> completed >> volume >> scan >> unlocked;
+  unlocked = clamp(unlocked, 0, 2);
+  volume = clamp(volume, 0, 10);
+  string version;
+  if (in >> version && version == "v2") {
+    in >> music >> sensitivity >> deadzone >> invert >> records.vaults >>
+        records.score >> records.metres >> records.champions >> records.trust >>
+        records.rails;
+    for (auto group :
+         {std::span(records.times, 3), std::span(records.paint, 4),
+          std::span(records.tune, 4), std::span(records.cards, 78)})
+      for (auto &n : group)
+        in >> n;
+    music = clamp(music, 0, 10);
+    sensitivity = clamp(sensitivity, 2, 20);
+    deadzone = clamp(deadzone, 0, 40);
+  }
+}
 SDL_Window *window;
 SDL_Gamepad *pad;
 SDL_AudioStream *stream;
@@ -54,7 +86,7 @@ void sound(int i) {
     }
   }
   if (stream) {
-    SDL_SetAudioStreamGain(stream, volume * .08f);
+    SDL_SetAudioStreamGain(stream, volume * music * .01f);
     if (SDL_GetAudioStreamQueued(stream) < 4096)
       SDL_PutAudioStreamData(stream, wav, length);
   }
@@ -64,7 +96,7 @@ void change(Mode m) {
   timer = 0;
 }
 SDL_Texture *load(const char *);
-#include "../hockey/src/app.hpp"
+#include "../games/hockey/src/app.hpp"
 void start() {
   if (!test)
     fx(39);
@@ -103,9 +135,29 @@ void choose(int delta) {
   target -= delta * .78539816;
 }
 void save() {
-  if (!test)
-    ofstream(savePath) << completed << " " << volume << " " << scan << " "
-                       << unlocked;
+  if (test || savePath.empty())
+    return;
+  ofstream out(savePath + ".tmp");
+  out << completed << " " << volume << " " << scan << " " << unlocked << " v2 "
+      << music << " " << sensitivity << " " << deadzone << " " << invert << " "
+      << records.vaults << " " << records.score << " " << records.metres << " "
+      << records.champions << " " << records.trust << " " << records.rails;
+  for (auto group : {std::span(records.times, 3), std::span(records.paint, 4),
+                     std::span(records.tune, 4), std::span(records.cards, 78)})
+    for (auto n : group)
+      out << " " << n;
+  out.close();
+  if (!out)
+    return;
+  std::error_code ec;
+  if (filesystem::exists(savePath, ec))
+    filesystem::copy_file(savePath, savePath + ".bak",
+                          filesystem::copy_options::overwrite_existing, ec);
+  filesystem::rename(savePath + ".tmp", savePath, ec);
+  if (ec)
+    SDL_Log("Profile write failed: %s", ec.message().c_str());
+  else
+    ofstream(basePath + ".active") << profile;
 }
 void markComplete(int i) {
   completed |= 1 << i;
@@ -116,7 +168,7 @@ struct Sample {
   Uint32 size = 0;
   SDL_AudioStream *output = nullptr;
 };
-Sample effects[40];
+Sample effects[52];
 void fx(int i) {
   auto &e = effects[i];
   if (!e.output)
@@ -160,7 +212,24 @@ void tick(Input k, bool back, bool any) {
       change(Settings);
     break;
   case Settings:
-    volume = clamp(volume + k.step, 0, 10);
+    if (k.step && k.dy)
+      option = (option + k.step + 6) % 6;
+    if (k.step && k.dx) {
+      if (option == 0)
+        volume = clamp(volume + k.step, 0, 10);
+      if (option == 1)
+        music = clamp(music + k.step, 0, 10);
+      if (option == 2)
+        sensitivity = clamp(sensitivity + k.step, 2, 20);
+      if (option == 3)
+        deadzone = clamp(deadzone + k.step, 0, 40);
+      if (option == 4)
+        invert = !invert;
+      if (option == 5 && !basePath.empty()) {
+        save();
+        loadProfile((profile + 3 + k.step) % 3);
+      }
+    }
     if (k.x)
       scan = !scan;
     if (k.a)
@@ -212,6 +281,7 @@ void tick(Input k, bool back, bool any) {
       break;
     }
     if (back) {
+      save();
       change(Pause);
       break;
     }
@@ -274,9 +344,20 @@ void paint() {
     box(0, 333, 640, 27, ink, 225);
     label("D-PAD  SELECT     A  START     X  OPTIONS     ESC  EXIT", 320, 339,
           1.45);
-    if (mode == Settings)
-      panel("VOLUME  < " + num(volume) + " >",
-            "A FULLSCREEN    X SCANLINES    B BACK");
+    if (mode == Settings) {
+      box(120, 42, 400, 272, ink, 245);
+      turbo("DISC OPTIONS", 320, 56, 2.5, cyan);
+      string fields[] = {"MASTER   " + num(volume),
+                         "MUSIC   " + num(music),
+                         "LOOK SPEED   " + num(sensitivity * 10) + "%",
+                         "STICK DEADZONE   " + num(deadzone) + "%",
+                         string("INVERT Y   ") + (invert ? "YES" : "NO"),
+                         "MEMORY CARD   " + num(profile + 1)};
+      for (int i = 0; i < 6; i++)
+        label(i == option ? "<  " + fields[i] + "  >" : fields[i], 320,
+              94 + i * 26, 1.65, i == option ? gold : white);
+      label("A FULLSCREEN   X SCANLINES   B BACK", 320, 267, 1.4, cyan);
+    }
   } else if (mode == Card) {
     art(slot, 0, 0, 640, 360);
     controls(s);
@@ -682,11 +763,48 @@ bool smoke() {
     if (mode != Menu)
       return false;
   }
+  for (int room = 0; room < 3; room++)
+    for (int vault = 0; vault < 3; vault++) {
+      Depths trail;
+      trail.enter(room);
+      trail.x = trail.entrance(vault) - 32;
+      trail.tick({.action = true});
+      for (int t = 0; t < 35; t++)
+        trail.tick({});
+      for (int frame = 0;
+           frame < 30 && abs(trail.x - trail.entrance(vault)) > 12; frame++)
+        trail.tick({.dx = trail.x < trail.entrance(vault) ? 1 : -1});
+      trail.tick({.use = true});
+      if (trail.bonus <= 0 || trail.vault != vault) {
+        SDL_Log("Missing vault %d %d, at %.1f %.1f, status %.2f", room, vault,
+                trail.x, trail.y, trail.smash);
+        return false;
+      }
+    }
+  Summit rail;
+  rail.d = 89;
+  rail.x = 3;
+  rail.tick({.use = true});
+  if (!rail.grind || rail.score != 5)
+    return false;
+  Yokai training;
+  training.tick({.use = true});
+  training.tick({.a = true});
+  for (int j = 0; j < 180; j++)
+    training.tick({});
+  if (!training.practice || training.b.x != 438 || training.a.hp != 100)
+    return false;
+  Race custom;
+  custom.screen = Race::Garage;
+  custom.tick({.x = true, .use = true});
+  if (!records.paint[0] || !records.tune[0])
+    return false;
+  records = {};
   Yokai duel;
   duel.tick({.a = true});
   duel.a.move = 1;
   duel.a.age = 5;
-  duel.b.x = duel.a.x + 85;
+  duel.b.x = duel.a.x + 91;
   if (duel.touches(duel.a, duel.b))
     return false;
   duel.b.x -= 2;
@@ -805,10 +923,11 @@ int main(int argc, char **argv) {
   }
   if (!test) {
     if (auto p = SDL_GetPrefPath("PangeaSuperCorp", "DemoDisk")) {
-      savePath = string(p) + "profile";
+      basePath = string(p) + "profile";
       SDL_free(p);
-      ifstream(savePath) >> completed >> volume >> scan >> unlocked;
-      unlocked = clamp(unlocked, 0, 2);
+      int active = 0;
+      ifstream(basePath + ".active") >> active;
+      loadProfile(clamp(active, 0, 2));
     }
   }
   window =
@@ -839,7 +958,7 @@ int main(int argc, char **argv) {
     if (effect)
       SDL_ResumeAudioStreamDevice(effect);
   }
-  for (int i = 0; i < 40; i++) {
+  for (int i = 0; i < 52; i++) {
     auto &e = effects[i];
     if (!SDL_LoadWAV(("assets/fx" + num(i) + ".wav").c_str(), &spec, &e.data,
                      &e.size))
@@ -886,7 +1005,10 @@ int main(int argc, char **argv) {
     return 6;
   shrine = load("assets/shrine.png");
   ravine = load("assets/ravine.png");
-  if (!shrine || !ravine)
+  bath = load("assets/bath.png");
+  forge = load("assets/forge.png");
+  altar = load("assets/altar.png");
+  if (!shrine || !ravine || !bath || !forge || !altar)
     return 1;
   for (int i = 0; i < 13; i++)
     if (!(roster[i] = load(("assets/yokai/" + num(i) + ".png").c_str())))
@@ -1006,7 +1128,8 @@ int main(int argc, char **argv) {
                 SDL_GAMEPAD_AXIS_LEFTY, -1);
     auto axis = [&](SDL_GamepadAxis a) {
       float t = pad ? SDL_GetGamepadAxis(pad, a) / 32768.f : 0;
-      return copysign(max(0.f, (abs(t) - .15f) / .85f), t);
+      return copysign(
+          max(0.f, (abs(t) - deadzone * .01f) / (1 - deadzone * .01f)), t);
     };
     k.lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
     k.ly = axis(SDL_GAMEPAD_AXIS_LEFTY);
@@ -1022,6 +1145,8 @@ int main(int argc, char **argv) {
       k.ly = keys[SDL_SCANCODE_S] - keys[SDL_SCANCODE_W];
     k.rx += keys[SDL_SCANCODE_L] - keys[SDL_SCANCODE_J];
     k.ry += keys[SDL_SCANCODE_K] - keys[SDL_SCANCODE_I];
+    k.rx *= sensitivity * .1f;
+    k.ry *= sensitivity * (invert ? -.1f : .1f);
     auto buttons = SDL_GetMouseState(nullptr, nullptr);
     k.aim = axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > .1f ||
             keys[SDL_SCANCODE_LSHIFT] || (buttons & SDL_BUTTON_RMASK);
@@ -1031,6 +1156,21 @@ int main(int argc, char **argv) {
                keys[SDL_SCANCODE_W] ? 1.f : 0.f);
     k.lt = max(axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
                keys[SDL_SCANCODE_S] ? 1.f : 0.f);
+    if (slot == 7 && mode == Play) {
+      k.p2 = keys[SDL_SCANCODE_L] - keys[SDL_SCANCODE_J];
+      k.p2jump = keys[SDL_SCANCODE_I];
+      k.p2guard = keys[SDL_SCANCODE_K];
+      k.p2attack = keys[SDL_SCANCODE_U]   ? 1
+                   : keys[SDL_SCANCODE_O] ? 2
+                   : keys[SDL_SCANCODE_P] ? 3
+                                          : 0;
+    }
+    k.jumpHeld = keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN] ||
+                 keys[SDL_SCANCODE_A] ||
+                 (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH));
+    if (slot == 6 && mode == Play)
+      k.use = keys[SDL_SCANCODE_E] ||
+              (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_NORTH));
     k.hand = keys[SDL_SCANCODE_SPACE] ||
              (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST));
     int direction = k.dx ? k.dx : k.dy;
@@ -1044,7 +1184,9 @@ int main(int argc, char **argv) {
     while (lag >= 1. / 60) {
       tick(k, back, any);
       lag -= 1. / 60;
-      k.a = k.b = k.x = k.use = k.action = false;
+      k.a = k.b = k.x = k.action = false;
+      if (slot != 6 || mode != Play)
+        k.use = false;
       k.step = 0;
       any = back = false;
     }

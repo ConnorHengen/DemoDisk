@@ -615,6 +615,14 @@ struct App : Art {
       if (page == Match)
         return;
       DrawRectangle(0, 0, 1280, 720, Fade(navy, .68));
+      for (int t = 0; t < 2; t++) {
+        int x = 175 + 930 * t;
+        box(x - 133, 230, 266, 230);
+        shield(club[t], x, 276, 74);
+        text("Attempts   " + to_string(g.attempts[t]), x, 335, 24, gold);
+        text("Passes   " + to_string(g.passes[t]), x, 375, 24, snow);
+        text("Checks   " + to_string(g.checks[t]), x, 415, 24, snow);
+      }
     } else {
       DrawRectangleGradientV(0, 0, 1280, 720, {7, 15, 33, 255},
                              {51, 79, 106, 255});

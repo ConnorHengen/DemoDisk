@@ -39,6 +39,12 @@ struct Race : Run {
     return (track == 1 ? 6.f : 2.8f) * sin(.032f * p.x) * cos(.024f * p.z) +
            .08f * sin(p.z * .39f + p.x * .43f);
   }
+  void configure() {
+    const Color stock[] = {0x229bee, 0xf54020, 0xffba12, 0x64e4ad};
+    const Color paint[] = {stock[model], 0xeaeaff, 0x9aff17,
+                           0x8833dd,     0x272335, 0xff6b1a};
+    models[model].paint = paint[clamp(records.paint[model], 0, 5)];
+  }
   void build() {
     for (int i = 0; i < N; i++) {
       float a = i * 6.2831853f / N;
@@ -63,7 +69,9 @@ struct Race : Run {
     q.y = elevation(q);
     return q;
   }
+  int drift = 0, banked = 0;
   void start() {
+    drift = banked = 0;
     build();
     fill_n(cooldown, 12, 0);
     boost = 0;
@@ -153,8 +161,14 @@ struct Race : Run {
     c.steer += (steer - c.steer) * .15f;
     float turn = c.steer * .53f / (1 + abs(speed) * .054f);
     float yawRate = clamp(speed * tan(turn) / 2.65f, -1.55f, 1.55f);
-    float accel = gas * (speed < -.4f ? 24 : m.power * (1 - c.damage * .005f)) -
-                  brake * (speed > .4f ? 26 : 7);
+    float accel =
+        gas * (speed < -.4f
+                   ? 24
+                   : m.power *
+                         (c.id == model && records.tune[model] == 1 ? 1.16f
+                                                                    : 1.f) *
+                         (1 - c.damage * .005f)) -
+        brake * (speed > .4f ? 26 : 7);
     c.brake = brake > .05;
     if (slide)
       accel -= speed * .6f;
@@ -168,8 +182,18 @@ struct Race : Run {
       longitudinal *= .993;
     c.yaw += yawRate * dt;
     // Integrate longitudinal drive and lateral tyre friction separately.
-    c.v = f * longitudinal +
-          right * (side * max(0.f, 1 - dt * (slide ? 1.7f : m.grip)));
+    c.v =
+        f * longitudinal +
+        right *
+            (side *
+             max(0.f,
+                 1 - dt * (slide ? 1.7f
+                                 : m.grip *
+                                       (c.id == model
+                                            ? (records.tune[model] == 2 ? 1.25f
+                                               : records.tune[model] == 1 ? .86f
+                                                                          : 1.f)
+                                            : 1.f))));
     c.p = c.p + c.v * dt;
     contact(c);
     c.speed = dot(c.v, forward(c.yaw));
@@ -197,6 +221,15 @@ struct Race : Run {
     }
     if (screen == Garage) {
       model = (model + 4 + k.step) % 4;
+      if (k.x)
+        records.paint[model] = (records.paint[model] + 1) % 6;
+      if (k.use)
+        records.tune[model] = (records.tune[model] + 1) % 3;
+      if (k.x || k.use) {
+        fx(38);
+        save();
+      }
+      configure();
       if (k.a)
         screen = Tracks;
       if (k.b)
@@ -231,6 +264,7 @@ struct Race : Run {
       return;
     Auto &me = cars[0];
     if (k.x) {
+      drift = 0;
       me.p = edge(me.segment, 0);
       me.v = {};
       me.body = me.p.y;
@@ -259,6 +293,17 @@ struct Race : Run {
       }
     }
     drive(me, max(-k.ly, k.rt), max(k.ly, k.lt), k.lx, k.hand);
+    float slip = abs(dot(me.v, forward(me.yaw + 1.570796f)));
+    if (me.speed > 10 && slip > 3 && impact <= 0)
+      drift += int(slip);
+    else if (drift) {
+      if (impact <= 0 && drift >= 120) {
+        banked += drift;
+        boost = max(boost, min(3.f, drift / 350.f));
+        fx(38);
+      }
+      drift = 0;
+    }
     for (int i = 1; i < 4; i++)
       pilot(cars[i], i);
     for (int i = 0; i < 4; i++)
@@ -301,8 +346,13 @@ struct Race : Run {
     chaseHeight += (elevation(behind) + 2.8f - chaseHeight) * .14f;
     if (me.progress >= 2 * N || me.damage >= 100) {
       screen = Results;
-      if (me.damage < 100)
+      if (me.damage < 100) {
+        int t = int(time * 100);
+        auto &pb = records.times[track];
+        if (!pb || t < pb)
+          pb = t;
         markComplete(5);
+      }
     }
   }
   void vehicle(Auto c, bool showroom = false) {
@@ -556,6 +606,8 @@ struct Race : Run {
   void paint() {
     if (screen == Driving) {
       road();
+      if (drift > 0)
+        turbo("DRIFT +" + num(drift), 320, 93, 2, gold);
       return;
     }
     auto &w = world;
@@ -593,10 +645,19 @@ struct Race : Run {
     if (screen == Tracks) {
       box(434, 84, 192, 174, ink, 223);
       map(527, 171, .53);
+      if (records.times[track])
+        label("BEST " + num(records.times[track] / 100) + "." +
+                  num(records.times[track] % 100) + " S",
+              320, 244, 1.5, gold);
       label("<   " + names[track] + "   >", 184, 279, 2, cyan);
       label("A   START    /    B   BACK", 421, 309);
     } else if (screen == Garage) {
       label("<  " + m.make + "  " + m.name + "  >", 169, 277, 2.05, gold);
+      label(string("X PAINT    Y TUNE   /   ") +
+                (records.tune[model] == 1   ? "TURBO"
+                 : records.tune[model] == 2 ? "GRIP"
+                                            : "STOCK"),
+            320, 244, 1.5, cyan);
       label(m.type, 169, 307, 1.45);
       for (int j = 0; j < 3; j++) {
         float y = 272 + j * 17;
@@ -609,6 +670,7 @@ struct Race : Run {
             8, cyan);
       }
     } else if (screen == Results) {
+      label("DRIFT " + num(banked), 320, 244, 1.7, cyan);
       label(cars[0].damage >= 100 ? "WRECKED"
                                   : "FINISH   /   " + num(rank) + " OF 4    " +
                                         num(time) + " SEC",

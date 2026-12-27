@@ -1,4 +1,5 @@
 #pragma once
+#include "profile.hpp"
 #include "world.hpp"
 void pickupSound();
 struct Input {
@@ -9,7 +10,9 @@ struct Input {
   float lt = 0, rt = 0;
   bool hand = false;
   bool action = false;
-  bool use = false, aim = false, fire = false;
+  int p2 = 0, p2attack = 0;
+  bool p2guard = false, p2jump = false;
+  bool use = false, aim = false, fire = false, jumpHeld = false;
 };
 Point travel(Input k, float yaw) {
   float x = k.lx, z = -k.ly;
@@ -29,8 +32,8 @@ void icon(int i, float x, float y, float size) {
       dst{x - size / 2, y - size / 2, size, size};
   SDL_RenderTexture(r, icons, &src, &dst);
 }
-#include "arcana.hpp"
-#include "station.hpp"
+#include "../games/arcana/arcana.hpp"
+#include "../games/station/station.hpp"
 SDL_Texture *sprites;
 void sprite(int i, float x, float y, float w, float h) {
   SDL_FRect src{float(314 * (i % 4) + 7), float(313 * (i / 4) + 8), 299, 295},
@@ -41,7 +44,7 @@ void fx(int);
 void markComplete(int);
 int unlocked = 0;
 void save();
-#include "racing.hpp"
+#include "../games/racing/racing.hpp"
 struct Mount {
   bool mounted = false;
   int model = 0, level = 0;
@@ -79,5 +82,5 @@ struct Mount {
       w.person(p + Point{0, .93, 0}, 0x365782, 0, -1);
   }
 };
-#include "depths.hpp"
-#include "valley.hpp"
+#include "../games/depths/depths.hpp"
+#include "../games/valley/valley.hpp"

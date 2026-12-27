@@ -3,6 +3,8 @@ SDL_Texture *techno, *puffer, *structures, *island, *treasure, *beasts, *stride;
 SDL_Texture *wild, *regions;
 void pickupSound();
 struct Depths : Run {
+  int graceTicks = 0, bufferTicks = 0;
+  bool rising = false;
   int room = 0, hp = 8, jumps = 0, dir = 1, shells = 0, standing = -1;
   float x = 35, y = 290, vy = 0, cool = 0, attack = 0, death = 0;
   static constexpr int count = 32;
@@ -60,8 +62,20 @@ struct Depths : Run {
   vector<Bug> bugs;
   float punch = 0, spark = 0, smash = 0, bonus = 0, prize = 0;
   int collected = 0;
-  float secret() const { return 1180 + 1320 * room; }
-  float coinY(int i) const { return i % 3 == 1 ? 185 : 260; }
+  int vault = 0;
+  float doors[3]{};
+  float entrance(int n) const {
+    float u = 1180 + 1320 * ((room + n) % 3);
+    return gap(round(u / 88)) ? u + 100 : u;
+  }
+  float secret() const { return entrance(vault); }
+  float coinY(int i) const {
+    if (vault == 1)
+      return 255 - 22 * min(i, 8 - i);
+    if (vault == 2)
+      return i % 2 ? 154 : 246;
+    return i % 3 == 1 ? 185 : 260;
+  }
   void bonusTick(Input k) {
     bonus -= 1.f / 60;
     x = clamp(x + 3.7f * k.dx, 25.f, 615.f);
@@ -89,9 +103,13 @@ struct Depths : Run {
         hp = 8;
         wings = 15;
         prize = 2;
+        records.vaults |= 1 << (room + 3 * vault);
+        save();
         fx(4);
       }
       bonus = 0;
+      if (collected != 511)
+        doors[vault] = .6f;
       x = secret();
       y = ground(x);
       vy = 0;
@@ -104,6 +122,10 @@ struct Depths : Run {
     room = selected = n;
     standing = -1;
     bugs.clear();
+    graceTicks = bufferTicks = 0;
+    rising = false;
+    vault = 0;
+    fill_n(doors, 3, 0);
     punch = spark = smash = bonus = prize = 0;
     map = false;
     x = checkpoint = 35;
@@ -118,6 +140,9 @@ struct Depths : Run {
       float a = 335 + i * (370 + room * 14);
       if (gap(round(a / 88)))
         a += 105;
+      for (int door = 0; door < 3; door++)
+        if (abs(a - entrance(door)) < 92)
+          a = entrance(door) + 128;
       int t = room == 0 ? i % 3 : room == 1 ? 3 + i % 2 : 5 + i % 2;
       bugs.push_back({t, i == 12 + room ? 3 : 1, a,
                       (t == 1 || t == 3) ? 206.f : 290.f, a, i * .37f,
@@ -181,17 +206,22 @@ struct Depths : Run {
       attack = 0;
       fx(13);
     }
-    if (smash > 0)
-      smash += .01667f;
+    for (int i = 0; i < 3; i++) {
+      if (doors[i] > 0 && doors[i] < .6f)
+        doors[i] += .01667f;
+      if (abs(entrance(i) - x) < 120)
+        vault = i;
+    }
+    smash = doors[vault];
     if (!smash && punch > .14f && abs(secret() - x - dir * 34) < 56 &&
         y > 215) {
-      smash = .001f;
+      doors[vault] = smash = .001f;
       fx(5);
     }
     if (smash > .5f && smash < 100 && abs(secret() - x) < 48 && y > 245 &&
         k.use) {
-      smash = 100;
-      bonus = 12;
+      doors[vault] = smash = 100;
+      bonus = 12 - vault * 2;
       collected = 0;
       x = 34;
       y = 290;
@@ -210,8 +240,24 @@ struct Depths : Run {
       x += px(standing, elapsed) - px(standing, elapsed - 1.f / 60);
     float prev = ground(x);
     x += k.dx * (wings > 0 ? 4.5f : 3.3f);
-    if (k.a && jumps < (wings > 0 ? 3 : 2)) {
+    if (k.a)
+      bufferTicks = 8;
+    else
+      bufferTicks = max(0, bufferTicks - 1);
+    if (!jumps && vy == 0)
+      graceTicks = 6;
+    else if (graceTicks)
+      graceTicks--;
+    else if (!jumps && vy > 0)
+      jumps = 1;
+    if (rising && !k.jumpHeld && vy < -4)
+      vy = -4;
+    if (vy >= 0)
+      rising = false;
+    if (bufferTicks && jumps < (wings > 0 ? 3 : 2)) {
       vy = -8;
+      rising = k.jumpHeld;
+      bufferTicks = graceTicks = 0;
       fx(jumps ? 21 : 0);
       jumps++;
     }
@@ -343,7 +389,7 @@ struct Depths : Run {
         if (fist || stomp || (tongue && !b.armored())) {
           fx(2);
           if (stomp) {
-            vy = -8.6;
+            vy = k.jumpHeld ? -10.2f : -8.6f;
             y = top;
             jumps = 0;
           } else
@@ -480,6 +526,14 @@ struct Depths : Run {
       frame(techno, 0, xs[selected], ys[selected] - 24 + 4 * sin(elapsed * 4),
             63);
       box(0, 259, 640, 72, ink, 202);
+      for (int i = 0; i < 3; i++)
+        if (i <= unlocked)
+          label("VAULTS " +
+                    num(((records.vaults >> i) & 1) +
+                        ((records.vaults >> (i + 3)) & 1) +
+                        ((records.vaults >> (i + 6)) & 1)) +
+                    "/3",
+                xs[i], ys[i] + 29, 1.1, gold);
       label(names[selected], 320, 270, 2.5, gold);
       label("LEFT / RIGHT    A   ENTER STAGE", 320, 308);
       return;
@@ -532,21 +586,23 @@ struct Depths : Run {
               h - 7 + 5 * sin(elapsed * 4 + i), 33);
       }
     }
-    float door = secret() - cam;
-    if (door > -65 && door < 705) {
-      oval(door, 254, 34, 44, ink);
-      if (smash < .55f) {
-        for (int j = 0; j < 12; j++) {
-          float dx = j % 3 - 1;
-          float rx = door + dx * (23 + smash * 111), ry = 204 + j / 3 * 21 +
-                                                          smash * smash * 660 -
-                                                          smash * (j % 4) * 48;
-          oval(rx, ry, 17, 15, 0x403427);
-          oval(rx, ry - 3, 15, 12, 0x908269);
-          line(rx - 8, ry - 9, rx, ry, 0x594837);
-        }
-      } else if (smash < 100 && abs(x - secret()) < 82)
-        label("Y ENTER", door, 184, 1.6, gold);
+    for (int index = 0; index < 3; index++) {
+      float door = entrance(index) - cam, smash = doors[index];
+      if (door > -65 && door < 705) {
+        oval(door, 254, 34, 44, ink);
+        if (smash < .55f) {
+          for (int j = 0; j < 12; j++) {
+            float dx = j % 3 - 1;
+            float rx = door + dx * (23 + smash * 111),
+                  ry = 204 + j / 3 * 21 + smash * smash * 660 -
+                       smash * (j % 4) * 48;
+            oval(rx, ry, 17, 15, 0x403427);
+            oval(rx, ry - 3, 15, 12, 0x908269);
+            line(rx - 8, ry - 9, rx, ry, 0x594837);
+          }
+        } else if (smash < 100 && abs(x - entrance(index)) < 82)
+          label("Y ENTER", door, 184, 1.6, gold);
+      }
     }
     for (auto b : bugs)
       if ((b.hp || b.sink > 0) && abs(b.x - x) < 550) {

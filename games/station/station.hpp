@@ -28,6 +28,8 @@ struct Station : Run {
   Point crates[8] = {{-2, 0, 4},   {6, 0, 8},  {-3, 4, 16},  {3, 0, -5},
                      {-6, 0, -22}, {4, 0, 24}, {-6, 0, -50}, {0, 0, -72}};
   bool taken[8] = {}, rescued = false;
+  bool outage = false;
+  float alarm = 0;
   Point scientist{0, 0, -34};
   struct Guard {
     Point pos;
@@ -35,6 +37,8 @@ struct Station : Run {
     float timer = 0;
     bool rifleman = false;
     float gait = 0;
+    Point target{};
+    float search = 0;
   };
   Guard guards[11] = {{{0, 0, 11}},
                       {{5, 4, 17}},
@@ -209,7 +213,23 @@ struct Station : Run {
         b.lastShot = shot;
         b.damage += weapon == 0 ? 1 : weapon == 2 ? 2 : 3;
         if (b.damage >= (b.tile == 30 ? 4 : 2)) {
-          fx(b.tile == 34 ? 29 : 30);
+          fx(b.tile == 34 ? 48 : 30);
+          if (b.tile == 32)
+            outage = true;
+          if (b.tile == 30) {
+            alarm = 8;
+            fx(47);
+          }
+          if (b.tile == 34) {
+            for (auto &guard : guards)
+              if (hypot(guard.pos.x - q.x, guard.pos.z - q.z) < 4 &&
+                  abs(guard.pos.y - q.y) < 3)
+                guard.hp -= 4;
+            if (hypot(p.x - q.x, p.z - q.z) < 3 && abs(p.y - q.y) < 3) {
+              hp -= 20;
+              hurt = .35;
+            }
+          }
           b.tile++;
           burst(q, dir * (-1), false);
         }
@@ -310,6 +330,13 @@ struct Station : Run {
     cool = rates[weapon];
     flash = .096;
     fx(23 + weapon);
+    for (auto &g : guards)
+      if (hypot(p.x - g.pos.x, p.z - g.pos.z) < (weapon == 3   ? 3
+                                                 : weapon == 1 ? 24
+                                                               : 17)) {
+        g.target = p;
+        g.search = 4;
+      }
     shot++;
     ray(yaw, pitch);
     if (weapon == 1)
@@ -317,6 +344,11 @@ struct Station : Run {
         ray(yaw + .068f * sin(j * 2.f), pitch + .068f * cos(j * 2.f));
   }
   void tick(Input k) {
+    alarm = max(0.f, alarm - .01667f);
+    if (hp <= 0) {
+      result = -1;
+      return;
+    }
     // Eight reserve slots allow old marks to dissolve as the pool fills.
     if (holes.size() > 88)
       for (size_t i = 0; i < holes.size() - 88; i++)
@@ -362,7 +394,7 @@ struct Station : Run {
           reserve[j] += cap[j];
         fx(33);
       }
-    if (k.use && hypot(p.x, p.z + 34) < 3) {
+    if (!rescued && k.use && hypot(p.x, p.z + 34) < 3) {
       rescued = true;
       dialogue = 4;
       hp = 100;
@@ -381,9 +413,11 @@ struct Station : Run {
       fx(i >= 0 ? 32 : 35);
       if (i >= 0 && (!doors[i] || abs(p.z - i * 20) > .45))
         doors[i] = !doors[i];
-      else if (panel())
+      else if (panel()) {
         power = true;
-      else if (beacon() && power)
+        outage = false;
+        alarm = 0;
+      } else if (beacon() && power)
         result = 1;
       else if (callLift())
         goal = onLift(p) ? (goal == 0 ? 4 : 0) : (p.y > 3 ? 4 : 0);
@@ -433,16 +467,35 @@ struct Station : Run {
         Point v = p - g.pos;
         float d = hypot(v.x, v.z);
         g.timer -= .01667;
-        if (abs(v.y) > 1.7 || d > 13)
+        g.search = max(0.f, g.search - .01667f);
+        if (abs(v.y) > 1.7)
           continue;
-        bool clear = true;
+        bool clear = d < (alarm > 0 ? 21 : outage && !lamp ? 5 : 13);
         for (float t = .005f; t < 1; t += .09f / max(.09f, d))
           if (blocked(g.pos + v * t + Point{0, 1, 0})) {
             clear = false;
             break;
           }
-        if (!clear)
+        if (clear || alarm > 0) {
+          g.target = p;
+          g.search = 3;
+        }
+        if (!clear) {
+          if (g.search > 0) {
+            Point delta = g.target - g.pos;
+            float len = hypot(delta.x, delta.z);
+            if (len > .6) {
+              Point q = g.pos + delta * (.021f / len);
+              q.y = g.pos.y;
+              if (!blocked(q + Point{0, .15, 0}, .3) &&
+                  abs(floorAt(q) - q.y) < .1) {
+                g.pos = q;
+                g.gait += .1f;
+              }
+            }
+          }
           continue;
+        }
         if (d > (g.rifleman ? 9 : 2)) {
           Point q = g.pos + v * (.023f / d);
           q.y = g.pos.y;
@@ -463,7 +516,11 @@ struct Station : Run {
   }
   void paint() {
     auto &w = world;
-    w.begin(eye(), yaw, pitch, 0x13223d, 0x7189a1, lamp ? 47 : 20, lamp);
+    w.begin(eye(), yaw, pitch, 0x13223d, 0x7189a1,
+            lamp     ? 47
+            : outage ? 8
+                     : 20,
+            lamp);
     w.focal = 240 + 120 * zoom;
     for (int i = -5; i < 5; i++)
       for (int j = -19; j < 10; j++) {
@@ -631,6 +688,13 @@ struct Station : Run {
     weapons[weapon].paint(0, false);
     w.pose({}, 0);
     w.present();
+    if (outage && !lamp)
+      box(0, 23, 640, 308, ink, 115);
+    if (alarm > 0) {
+      box(0, 23, 640, 308, 0xff2500, 20 + 13 * sin(elapsed * 6));
+      label("SECURITY ALERT  " + num(ceil(alarm)), 320, 66, 1.5, gold);
+    } else if (outage)
+      label("GRID DOWN   /   RESTORE AT PANEL", 320, 66, 1.4, gold);
     if (flash > 0 && weapon != 3)
       icon(12, 320 + x * w.focal * 1.45f, 180 - (y + .1f) * w.focal * 1.44f,
            weapon == 1 ? 123 : 77);
@@ -654,6 +718,7 @@ struct Station : Run {
                                   : "UPSTAIRS / POWER";
     if (p.z < 0)
       hint = dialogue > 0               ? "MEDIC / HEALTH RESTORED"
+             : rescued                  ? "MEDIC SAFE   /   RETURN NORTH"
              : hypot(p.x, p.z + 34) < 3 ? "Y   TALK TO SCIENTIST"
                                         : "LAB  /  FIND THE SCIENTIST";
     if (p.x > 9 && p.z < 0)

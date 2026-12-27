@@ -45,7 +45,7 @@ struct Game {
   static constexpr float dt = 1.f / 120;
   Player a[12];
   V puck, vel, spot;
-  int drops = 0;
+  int drops = 0, attempts[2]{}, passes[2]{}, checks[2]{};
   int score[2]{}, active[2]{0, 6}, owner = -1, last = -1, period = 1,
                                    attempt = 0, duel[2]{}, event = 0;
   float duration = 60, clock = 60, pause = 1.4, height = 0, vertical = 0,
@@ -456,13 +456,16 @@ struct Game {
                 aim = a[j].p + a[j].v * (d.len() / 19);
               }
             }
+          passes[i / 6]++;
           release((aim - puck).unit() * passSpeed, c.high ? 3.6f : .5f);
-        } else
+        } else {
+          attempts[i / 6]++;
           release((aim - puck).unit() * ((wrist + bonus * c.charge) * u.power *
                                          (timer                 ? 1.14f
                                           : c.move.x * s < -.2f ? .82f
                                                                 : 1.f)),
                   c.high ? 5.f : 1.6f + c.charge);
+        }
         u.swing = .29;
         u.cool = .44;
       } else if (c.hit && u.cool <= 0) {
@@ -480,6 +483,7 @@ struct Game {
             }
             if (owner == j)
               release(u.face * 10, 2);
+            checks[i / 6]++;
             a[j].down = (classic ? .55f : recovery) * u.power;
             a[j].v = (c.brake ? u.face.side() : (a[j].p - u.p).unit()) * 12 *
                      u.power;

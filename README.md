@@ -1,6 +1,8 @@
 # Demo Disk • PangeaSuperCorp
 
-Playable milestone 06. A native C++20 disc launcher with eight short games. This is an early development build.
+Playable development build. A native C++20 disc launcher with eight short games. This is an early development build.
+See [game modules, controls and profile guide](games/README.md) for the latest changes.
+
 
 ## macOS
 
@@ -12,7 +14,7 @@ ctest --test-dir build -C Release --output-on-failure
 open build/DemoDisk.app
 ```
 
-All eight games run in the same SDL3 process. Feudal Ice uses the game and cup logic and assets from [ConnorHengen/FeudalIce](https://github.com/ConnorHengen/FeudalIce/tree/979abdb6ccfa5296be79c60ceecd7f9cf8705fb3) with SDL3 rendering, input and audio in hockey/src. No separate checkout or raylib installation is needed. The CPU renderer uses simplified skater poses and lighting.
+All eight games run in the same SDL3 process. Feudal Ice uses the game and cup logic and assets from [ConnorHengen/FeudalIce](https://github.com/ConnorHengen/FeudalIce/tree/979abdb6ccfa5296be79c60ceecd7f9cf8705fb3) with SDL3 rendering, input and audio in games/hockey/src. No separate checkout or raylib installation is needed. The CPU renderer uses simplified skater poses and lighting.
 
 For an existing checkout run `git pull --ff-only origin main` first. Keep the default build target so CMake copies the new sprite sheets and sound effects into the app.
 
@@ -64,11 +66,11 @@ White Signal, Willow Reins, Feudal Ice, Summit Rush and Y2K RCR use a CPU triang
 
 ## White Signal assets
 
-Replace assets/security.glb, infected.glb or scientist.glb with a T-pose GLB in metres, feet at origin, +Y up and +Z forward. Use triangle meshes and base material colors. The rigid pose system looks for node names starting with Arm, Hand, Leg and Boot. See tools/humanoids.py for the supplied models. Skin weights and animation clips are not imported. The cgltf loader includes its MIT license.
+Replace games/station/assets/security.glb, infected.glb or scientist.glb with a T-pose GLB in metres, feet at origin, +Y up and +Z forward. Use triangle meshes and base material colors. The rigid pose system looks for node names starting with Arm, Hand, Leg and Boot. See tools/humanoids.py for the supplied models. Skin weights and animation clips are not imported. The cgltf loader includes its MIT license.
 
 Glass takes two shots. Wall marks use world coordinates and a 96-mark limit with fading above 88. The eastern specimen rooms reconnect to the south lab. In Y2K RCR cyan pickups give boost and green pickups repair damage.
 
-Weapon meshes are separate files in assets. Replace pistol.glb, scatter.glb, rifle.glb or pick.glb independently. See tools/humanoids.py for scale and orientation. The consoles.png atlas pairs intact and damaged rack and panel textures.
+Weapon meshes are separate files in games/station/assets. Replace pistol.glb, scatter.glb, rifle.glb or pick.glb independently. See tools/humanoids.py for scale and orientation. The consoles.png atlas pairs intact and damaged rack and panel textures.
 
 See [vertical-slice notes](VERTICAL-SLICES.md) for proposed next steps.
 
@@ -77,4 +79,4 @@ See [vertical-slice notes](VERTICAL-SLICES.md) for proposed next steps.
 * **Summit Rush** (`--game summit`) • Carve with the stick or arrow keys. Cross or Space jumps. Pink ramps launch you automatically. In the air use Circle or B to spin and Square or X to flip. Chain completed tricks before touchdown. Gold diamonds refill boost, spent with R2 or left Ctrl. Avoid striped barriers. Cross restarts after three collisions.
 * **Toki Doki Yokai** (`--game yokai`) • Choose one of 13 fighters with left and right and confirm with Cross or Space. Walk with left and right, jump with up and guard with L2 or left Shift. Cross or Space jabs, Circle or B strikes heavy and Square or X spends half the blue meter for a special. Win twelve single-round duels. The CPU commits at intervals that shorten with each win. Both sides use the same attack timing, damage and recovery rules.
 
-The transparent sheets in assets/yokai each contain six 256px cells for stance, step, guard, jab, heavy and recoil. Specials reuse the heavy pose with a separate energy effect. Matches alternate between the waterfall bridge and the moonlit shrine. The two arcade games share existing disc audio.
+The transparent sheets in games/yokai/assets/yokai each contain six 256px cells for stance, step, guard, jab, heavy and recoil. Specials reuse the heavy pose with a separate energy effect. Matches rotate through the waterfall bridge, moonlit shrine, bathhouse and forge. The two arcade games share existing disc audio.
