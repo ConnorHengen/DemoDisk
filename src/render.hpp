@@ -13,7 +13,7 @@ using Color = unsigned;
 constexpr Color white = 0xf1f6ff, cyan = 0x62efff, gold = 0xffce79,
                 ink = 0x080b16;
 SDL_Renderer *r;
-SDL_Texture *atlas;
+SDL_Texture *atlas, *previews[2], *shrine, *roster[13];
 struct Slot {
   string id, title, help;
 } slots[8];
@@ -165,7 +165,11 @@ void controls(Slot s) {
   label("OPTIONS   /   PAUSE", 320, 320, 1.2, gold);
 }
 void art(int i, float x, float y, float w, float h) {
-  i %= 6;
+  if (i >= 6) {
+    SDL_FRect dst{x, y, w, h};
+    SDL_RenderTexture(r, previews[i - 6], nullptr, &dst);
+    return;
+  }
   if (i == 3) {
     SDL_FRect dst{x, y, w, h};
     if (rink)
@@ -214,16 +218,17 @@ void rotor(float angle, float scale) {
     oval(x, y, 32 * p, 31 * p, ink);
     oval(x, y, 30 * p, 29 * p, active ? cyan : 0x9396ad);
     bubbles[i] = {x, y};
-    auto texture = i == 3 ? rink : atlas;
+    auto texture = i >= 6 ? previews[i - 6] : i == 3 ? rink : atlas;
     int id = i % 6;
     if (texture) {
       SDL_Vertex fan[3 * 48];
       auto node = [&](float dx, float dy) {
         return SDL_Vertex{{x + dx * 28 * p, y + dy * 27 * p},
                           {1, 1, 1, 1},
-                          i == 3 ? SDL_FPoint{.5f + .29f * dx, .5f + .49f * dy}
-                                 : SDL_FPoint{(id % 3 + .5f + .28f * dx) / 3,
-                                              (id / 3 + .5f + .49f * dy) / 2}};
+                          (i >= 6 || i == 3)
+                              ? SDL_FPoint{.5f + .29f * dx, .5f + .49f * dy}
+                              : SDL_FPoint{(id % 3 + .5f + .28f * dx) / 3,
+                                           (id / 3 + .5f + .49f * dy) / 2}};
       };
       for (int k = 0; k < 48; k++) {
         float t = k * .1308997f;

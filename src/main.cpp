@@ -5,12 +5,14 @@
 #include "stb_image.h"
 
 #include "games.hpp"
+#include "summit.hpp"
+#include "yokai.hpp"
 #include <filesystem>
 #include <iostream>
 #include <variant>
-using Game = variant<Arcana, Station, Race, Valley, Depths>;
+using Game = variant<Arcana, Station, Race, Valley, Depths, Summit, Yokai>;
 Game game;
-enum Mode { Boot, Menu, Card, Play, End, Movie, Settings, Pause };
+enum Mode { Boot, Menu, Card, Play, End, Settings, Pause };
 Mode mode = Boot;
 float timer = 0, angle = 1.8, target = -1.570796;
 int slot = 0, completed = 0, volume = 5;
@@ -66,11 +68,13 @@ SDL_Texture *load(const char *);
 void start() {
   if (!test)
     fx(39);
-  if (slot >= 6) {
-    change(Movie);
-    return;
-  }
   switch (slot) {
+  case 6:
+    game.emplace<Summit>();
+    break;
+  case 7:
+    game.emplace<Yokai>();
+    break;
   case 0:
     game.emplace<Arcana>();
     break;
@@ -143,10 +147,6 @@ void tick(Input k, bool back, bool any) {
   switch (mode) {
   case Boot:
     if (any || timer >= 4)
-      change(Menu);
-    break;
-  case Movie:
-    if (any || timer > 24)
       change(Menu);
     break;
   case Menu:
@@ -277,23 +277,10 @@ void paint() {
     if (mode == Settings)
       panel("VOLUME  < " + num(volume) + " >",
             "A FULLSCREEN    X SCANLINES    B BACK");
-  } else if (mode == Movie || mode == Card) {
-    int i = mode == Card ? slot : int(timer / 4) % 6;
-    float z = fmod(timer, 5) * 8;
-    art(i, -z, -z, 640 + 2 * z, 360 + 2 * z);
-    if (mode == Card) {
-      controls(s);
-      box(0, 348, 640 * timer / 5, 3, cyan);
-      return;
-    }
-    box(0, 237, 640, 123, ink, 216);
-    label(mode == Movie && slot == 7 ? "PangeaSuperCorp" : slots[i].title, 320,
-          251, 3.1, gold);
-    label(mode == Movie ? (slot == 7 ? "DEMO DISK   /   " + slots[i].title
-                                     : "PLAY THE DEMO   /   0" + num(i + 1))
-                        : s.help,
-          320, 300, 1.45);
-    box(0, 348, 640 * timer / (mode == Card ? 5 : 24), 3, cyan);
+  } else if (mode == Card) {
+    art(slot, 0, 0, 640, 360);
+    controls(s);
+    box(0, 348, 640 * timer / 5, 3, cyan);
   } else {
     visit([](auto &g) { g.paint(); }, game);
     box(0, 0, 640, 23, ink);
@@ -312,7 +299,8 @@ void paint() {
           [](auto &g) {
             string wins[] = {"THE KING FALLS", "SIGNAL SENT",
                              "TRAILS OPEN",    "THE GARDEN LIVES",
-                             "ROOTS RELEASED", "CITY UNLOCKED"};
+                             "ROOTS RELEASED", "CITY UNLOCKED",
+                             "SUMMIT",         "YOKAI LORD"};
             panel(g.result > 0 ? wins[slot] : "TRY AGAIN",
                   num(g.elapsed) + " SEC    A " +
                       ((slot == 2 || slot == 5) ? "FREE ROAM" : "REPLAY") +
@@ -594,7 +582,7 @@ bool smoke() {
         return false;
       continue;
     }
-    if (i < 6) {
+    {
       for (int j = 0; j < 299; j++)
         tick({}, false, false);
       if (mode != Card)
@@ -690,11 +678,34 @@ bool smoke() {
       if (mode != Pause)
         return false;
       tick({.b = true}, false, true);
-    } else
-      tick({}, false, true);
+    }
     if (mode != Menu)
       return false;
   }
+  Yokai duel;
+  duel.tick({.a = true});
+  duel.a.move = 1;
+  duel.a.age = 5;
+  duel.b.x = duel.a.x + 85;
+  if (duel.touches(duel.a, duel.b))
+    return false;
+  duel.b.x -= 2;
+  if (!duel.touches(duel.a, duel.b))
+    return false;
+  duel.b.guard = true;
+  duel.strike(duel.a, duel.b);
+  if (duel.b.hp != 100 || duel.a.active())
+    return false;
+  Summit ride;
+  for (int i = 0; i < 70; i++)
+    ride.tick({});
+  if (!ride.y)
+    return false;
+  ride.tick({.b = true});
+  for (int i = 0; i < 90; i++)
+    ride.tick({});
+  if (ride.score < 500)
+    return false;
   Arcana chain;
   for (int i = 0; i < 3; i++) {
     chain.tick({.a = true, .step = 1});
@@ -873,6 +884,12 @@ int main(int argc, char **argv) {
   tarot = load("assets/tarot.png");
   if (!world.init() || !motion || !jungle || !terminal || !tarot)
     return 6;
+  shrine = load("assets/shrine.png");
+  for (int i = 0; i < 13; i++)
+    if (!(roster[i] = load(("assets/yokai/" + num(i) + ".png").c_str())))
+      return 1;
+  for (int i = 0; i < 2; i++)
+    previews[i] = load(("assets/game" + num(i + 6) + ".png").c_str());
   if (filesystem::exists("assets/rink.png"))
     rink = load("assets/rink.png");
   atlas = load("assets/covers.png");
@@ -897,9 +914,9 @@ int main(int argc, char **argv) {
     return ok ? 0 : 7;
   }
   if (!direct.empty()) {
-    while (slot < 6 && slots[slot].id != direct)
+    while (slot < 8 && slots[slot].id != direct)
       slot++;
-    if (slot == 6)
+    if (slot == 8)
       return 2;
     target -= slot * .78539816;
     start();

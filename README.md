@@ -1,6 +1,6 @@
 # Demo Disk • PangeaSuperCorp
 
-Playable milestone 06. A native C++20 disc launcher with six short games and two skippable in-engine presentations. This is an early development build.
+Playable milestone 06. A native C++20 disc launcher with eight short games. This is an early development build.
 
 ## macOS
 
@@ -12,7 +12,7 @@ ctest --test-dir build -C Release --output-on-failure
 open build/DemoDisk.app
 ```
 
-All six games run in the same SDL3 process. Feudal Ice uses the game and cup logic and assets from [ConnorHengen/FeudalIce](https://github.com/ConnorHengen/FeudalIce/tree/979abdb6ccfa5296be79c60ceecd7f9cf8705fb3) with SDL3 rendering, input and audio in hockey/src. No separate checkout or raylib installation is needed. The CPU renderer uses simplified skater poses and lighting.
+All eight games run in the same SDL3 process. Feudal Ice uses the game and cup logic and assets from [ConnorHengen/FeudalIce](https://github.com/ConnorHengen/FeudalIce/tree/979abdb6ccfa5296be79c60ceecd7f9cf8705fb3) with SDL3 rendering, input and audio in hockey/src. No separate checkout or raylib installation is needed. The CPU renderer uses simplified skater poses and lighting.
 
 For an existing checkout run `git pull --ff-only origin main` first. Keep the default build target so CMake copies the new sprite sheets and sound effects into the app.
 
@@ -33,7 +33,7 @@ Keep the assets folder beside the executable. Windows has not been tested.
 
 ## Controls
 
-Use arrows or a D-pad / left stick. Enter, Space or A confirms. B or Z is secondary. X is alternate. On gamepad use south, east and west respectively. Escape or Start pauses, then B returns to the disc. Escape exits from the menu. X opens settings. Click a cover to select, click again to play. Any new key or button skips a presentation.
+Use arrows or a D-pad / left stick. Enter, Space or A confirms. B or Z is secondary. X is alternate. On gamepad use south, east and west respectively. Escape or Start pauses, then B returns to the disc. Escape exits from the menu. X opens settings. Click a cover to select, click again to play.
 
 * **Arcana** • Choose a set with left/right and a familiar with X. Open three boosters with south and keep three cards from each. In combat, use south to play a card, X to draw once per turn and east to end your turn. Positive effects support your familiar and negative effects target the CPU. Clear three duels.
 
@@ -59,7 +59,7 @@ SDL 3.2.20 is fetched under the zlib license. Vendored stb_image and stb_easy_fo
 
 ## Scope remaining
 
-White Signal, Willow Reins, Feudal Ice and Y2K RCR use a CPU triangle rasterizer with perspective-correct texture sampling, near clipping and a depth buffer at 480x270. SDL presents the result and draws the HUD. Metal on macOS handles presentation, not 3D rasterization. The menu combines a projected rotor and a prerendered housing. The procedural models and lighting are early work. Larger explorable worlds, production animation, advanced retro shaders, separate game manifests, asynchronous streaming and a full accessibility suite remain open. Arcana supports CPU battles only. White Signal has a two-level station with a research wing, eleven hostiles, one lift and two doors. Willow uses a bounded valley. Only the stable is enterable in the valley. Racing uses procedural UV textures, a rigid chassis with limited wheel travel, world-space steering, lateral grip, a sprung chassis with four road samples and simplified collisions. Impact damage limits acceleration and changes the body paint and nose. The three platforming trails share traversal rules and have different enemies, layouts and hazards. The media slots use timed artwork sequences without MP4 decoding. Music loops are short. Sound-generated gameplay samples fx0 through fx8 cover jumping, tongue attacks, stomping, injury, checkpoints, crumbling platforms, impacts, skids and engine sound. Samples fx9 through fx37 cover riding, combat, creatures, environmental interactions and cards. Final content counts, campaign lengths, performance targets, Steam integration, signing and platform QA have not been completed.
+White Signal, Willow Reins, Feudal Ice, Summit Rush and Y2K RCR use a CPU triangle rasterizer with perspective-correct texture sampling, near clipping and a depth buffer at 480x270. SDL presents the result and draws the HUD. Metal on macOS handles presentation, not 3D rasterization. The menu combines a projected rotor and a prerendered housing. The procedural models and lighting are early work. Larger explorable worlds, production animation, advanced retro shaders, separate game manifests, asynchronous streaming and a full accessibility suite remain open. Arcana supports CPU battles only. White Signal has a two-level station with a research wing, eleven hostiles, one lift and two doors. Willow uses a bounded valley. Only the stable is enterable in the valley. Racing uses procedural UV textures, a rigid chassis with limited wheel travel, world-space steering, lateral grip, a sprung chassis with four road samples and simplified collisions. Impact damage limits acceleration and changes the body paint and nose. The three platforming trails share traversal rules and have different enemies, layouts and hazards. Music loops are short. Sound-generated gameplay samples fx0 through fx8 cover jumping, tongue attacks, stomping, injury, checkpoints, crumbling platforms, impacts, skids and engine sound. Samples fx9 through fx37 cover riding, combat, creatures, environmental interactions and cards. Final content counts, campaign lengths, performance targets, Steam integration, signing and platform QA have not been completed.
 
 
 ## White Signal assets
@@ -71,3 +71,10 @@ Glass takes two shots. Wall marks use world coordinates and a 96-mark limit with
 Weapon meshes are separate files in assets. Replace pistol.glb, scatter.glb, rifle.glb or pick.glb independently. See tools/humanoids.py for scale and orientation. The consoles.png atlas pairs intact and damaged rack and panel textures.
 
 See [vertical-slice notes](VERTICAL-SLICES.md) for proposed next steps.
+
+## New arcade games
+
+* **Summit Rush** (`--game summit`) • Carve with the stick or arrow keys. Cross or Space jumps. Pink ramps launch you automatically. In the air use Circle or B to spin and Square or X to flip. Chain completed tricks before touchdown. Gold diamonds refill boost, spent with R2 or left Ctrl. Avoid striped barriers. Cross restarts after three collisions.
+* **Toki Doki Yokai** (`--game yokai`) • Choose one of 13 fighters with left and right and confirm with Cross or Space. Walk with left and right, jump with up and guard with L2 or left Shift. Cross or Space jabs, Circle or B strikes heavy and Square or X spends half the blue meter for a special. Win twelve single-round duels. The CPU commits at intervals that shorten with each win. Both sides use the same attack timing, damage and recovery rules.
+
+The transparent sheets in assets/yokai each contain four 256px cells for stance, jab, heavy and recoil. Specials reuse the heavy pose with a separate energy effect. The two arcade games share existing disc audio.
