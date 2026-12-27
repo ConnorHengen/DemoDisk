@@ -1,5 +1,5 @@
 #pragma once
-SDL_Texture *sheets[3];
+SDL_Texture *sheets[3], *major[22];
 struct Arcana : Run {
   bool binder = false;
   int page = 0, lastSuit = -1, chain = 0;
@@ -70,7 +70,11 @@ struct Arcana : Run {
           dst{x + 6.f, y + 21.f, 84, 84};
       SDL_SetTextureColorMod(art, theme == 1 ? 150 : 255,
                              theme == 2 ? 172 : 255, theme == 0 ? 255 : 198);
-      SDL_RenderTexture(r, art, &source, &dst);
+      if (i < 22) {
+        SDL_FRect idleFrame{0, 0, 256, 256};
+        SDL_RenderTexture(r, major[i], &idleFrame, &dst);
+      } else
+        SDL_RenderTexture(r, art, &source, &dst);
       label(title(i), x + 48, y + 7, 1.1, gold);
       for (int j = 0; j < 1 + i / 6; j++) {
         float a = j * 6.283f / (1 + i / 6);
@@ -241,7 +245,18 @@ struct Arcana : Run {
       break;
     }
   }
+#include "constructed.hpp"
   void tick(Input k) {
+    if (table != Closed) {
+      constructed(k);
+      return;
+    }
+    if (phase == Packs && !binder && k.action) {
+      starter();
+      table = Editor;
+      cursor = 0;
+      return;
+    }
     flash = max(0.f, flash - .01667f);
     deal += .01667;
     if (phase == Packs) {
@@ -256,7 +271,7 @@ struct Arcana : Run {
       }
       theme = (theme + 3 + k.step) % 3;
       if (k.x)
-        companion = (companion + 1) % 4;
+        companion = (companion + 1) % 22;
       if (k.a)
         open();
       return;
@@ -268,6 +283,7 @@ struct Arcana : Run {
       if (k.a) {
         deck.push_back(offer[pick]);
         auto kept = offer[pick];
+        records.owned[kept.id] = min(2, quantity(kept.id) + 1);
         records.cards[kept.id] |= 1 << kept.rarity;
         save();
         offer.erase(offer.begin() + pick);
@@ -366,15 +382,23 @@ struct Arcana : Run {
     box(x - w / 2, y + h - 20, w, 20, ink);
     label(effect(c), x, y + h - 15, 1.15, edge);
   }
-  void creature(int i, int row, float x, float y, float size) {
-    float w = clay->w / 4.f, h = clay->h / 2.f;
-    SDL_FRect src{w * i + 2, h * row + 2, w - 4, h - 4},
+  void creature(int i, int row, float x, float y, float size,
+                bool attack = false) {
+    int frame = attack ? (timer > 23 ? 2 : 3) : int(elapsed * 3) % 2;
+    if (table == Closed && phase == Duel && row && flash > 0)
+      frame = flash > .23f ? 2 : 3;
+    SDL_FRect src{frame * 256.f, 0, 256, 256},
         dst{x - size / 2, y - size, size, size};
-    SDL_RenderTexture(r, clay, &src, &dst);
+    SDL_RenderTextureRotated(r, major[i], &src, &dst, 0, nullptr,
+                             row ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
   void paint() {
     SDL_RenderTexture(r, altar, nullptr, nullptr);
     box(0, 0, 640, 360, themeColor(theme), 68);
+    if (table != Closed) {
+      displayTable();
+      return;
+    }
     string names[] = {"VESPER", "TIDAL", "EMBER"};
     if (phase == Packs) {
       label("ARCANA   /   CHOOSE A PACK", 320, 39, 2.1, gold);
@@ -407,8 +431,9 @@ struct Arcana : Run {
         label("Y RETURN", 320, 303);
         return;
       }
-      label("Y BINDER   X  FAMILIAR    A OPEN   " + num(opened) + " / 3", 338,
-            278, 1.55, gold);
+      label("R1 BUILD   Y BINDER   X FAMILIAR   A OPEN   " + num(opened) +
+                " / 3",
+            338, 278, 1.32, gold);
       label("DECK " + num(deck.size()) + "    CHOOSE THREE CARDS PER PACK", 338,
             306, 1.3);
       return;
@@ -420,7 +445,7 @@ struct Arcana : Run {
       label("REGULAR     SPECIAL     HOLO", 320, 97, 1.5);
     } else {
       creature(companion, 1, 158, 173, 139);
-      creature((companion + stage + 1) % 4, 0,
+      creature((companion + stage + 1) % 22, 0,
                480 + flash * sin(clockTime * 90) * 12, 166, 124);
       for (int i = 0; i < 2; i++) {
         auto c = i ? cpu : hero;

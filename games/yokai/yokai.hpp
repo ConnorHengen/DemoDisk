@@ -15,6 +15,19 @@ struct Yokai : Run {
       flash = 0;
   float impact = 0, height = 0;
   bool select = true, practice = false, versus = false;
+  int broken = 0;
+  bool boxes = false;
+  void interrupt(Fighter &defender, Fighter &foe) {
+    if (!defender.hurt || !defender.hp || defender.meter < 25 || foe.combo < 2)
+      return;
+    defender.meter -= 25;
+    defender.hurt = foe.combo = foe.move = buffer = 0;
+    foe.hurt = 20;
+    foe.x = clamp(foe.x + (foe.x < defender.x ? -50 : 50), 59.f, 581.f);
+    broken = 42;
+    freeze = 5;
+    fx(46);
+  }
   int rival = 1, previous = 0;
   int difficulty = 1, buffer = 0, queued = 0;
   const char *tiers[3] = {"EASY", "NORMAL", "HARD"};
@@ -28,6 +41,8 @@ struct Yokai : Run {
     a.id = id;
     b = {438};
     b.id = versus ? rival : (id + 1 + level) % 13;
+    broken = 0;
+    boxes = false;
     buffer = previous = 0;
     time = 3600;
     think = plan = wait = flash = 0;
@@ -135,6 +150,14 @@ struct Yokai : Run {
       }
       return;
     }
+    if (broken)
+      broken--;
+    if (practice && k.use)
+      boxes = !boxes;
+    if (k.action)
+      interrupt(a, b);
+    if (versus && k.p2guard && k.p2attack == 3)
+      interrupt(b, a);
     if (k.x || k.b || k.a) {
       queued = k.x ? 3 : k.b ? 2 : 1;
       buffer = 7;
@@ -288,6 +311,19 @@ struct Yokai : Run {
           : practice ? "PRACTICE"
                      : "DUEL " + num(level + 1) + " / 12",
           320, 309, 1.45, gold);
+    if (broken)
+      turbo("CHAIN BREAK", 320, 110, 2, gold);
+    if (practice && boxes) {
+      for (Fighter *f : {&a, &b}) {
+        int dir = f->x < (f == &a ? b : a).x ? 1 : -1;
+        box(f->x - 20, 178 - f->y, 40, 112, cyan, 65);
+        if (f->active())
+          box(f->x + (dir > 0 ? 0 : -f->reach()), 219 - f->y, f->reach(), 20,
+              0xff4422, 160);
+      }
+      label("FRAME " + num(a.age) + "    STUN " + num(b.hurt), 320, 130, 1.3,
+            gold);
+    }
     if (flash)
       for (int i = 0; i < 16; i++)
         line(impact, height, impact + 4 * flash * cos(i * 2.4),

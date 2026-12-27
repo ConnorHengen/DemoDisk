@@ -45,6 +45,15 @@ struct Game {
   static constexpr float dt = 1.f / 120;
   Player a[12];
   V puck, vel, spot;
+  int arenaId = 0;
+  float hazardPhase() const { return fmodf(time, 8.f); }
+  bool hazards() const {
+    return !classic && !shootout && !practice && phase == Live;
+  }
+  V trap(int sign) const {
+    return {float(sign * (7 + arenaId % 5)),
+            float(sign * (arenaId % 3 - 1) * 4)};
+  }
   int drops = 0, attempts[2]{}, passes[2]{}, checks[2]{};
   int score[2]{}, active[2]{0, 6}, owner = -1, last = -1, period = 1,
                                    attempt = 0, duel[2]{}, event = 0;
@@ -569,6 +578,17 @@ struct Game {
         u.penalty -= dt;
         if (!present(i))
           continue;
+        if (hazards() && hazardPhase() > 6 && i % 6 != 5 && u.down <= 0) {
+          for (int s : {-1, 1})
+            if ((u.p - trap(s)).len() < 1.85f) {
+              if (owner == i)
+                release(V{float(s * 8), 3}, 2);
+              u.v = V{float(s * 7), float(s * 4)};
+              u.down = 1.12f;
+              u.energy *= .65f;
+              event = 4;
+            }
+        }
         if (i % 6 == 5) {
           float target = clamp(.68f * puck.z + vel.z * .04f, -1.46f, 1.46f);
           if (shootout || (practiceGoalie && t == 0)) {

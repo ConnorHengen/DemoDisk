@@ -5,6 +5,8 @@ struct Station : Run {
   float yaw = 0, pitch = 0, vy = 0, lift = 0, goal = 0, reload = 0, cool = 0,
         hurt = 0;
   bool doors[2] = {}, lamp = true, aim = false, power = false;
+  float stamina = 100, crouch = 0, kick = 0;
+  bool exhausted = false;
   int ammo = 12, hp = 100;
   int weapon = 0, mag[4] = {12, 5, 24, 0}, reserve[4] = {24, 10, 48, 0},
       cap[4] = {12, 5, 24, 0};
@@ -158,7 +160,7 @@ struct Station : Run {
   bool panel() const { return hypot(p.x, p.z - 17) < 2.5 && p.y >= 3.9; }
   bool beacon() const { return hypot(p.x, p.z - 36) < 2.6; }
   bool callLift() const { return hypot(p.x - 6.8, p.z - 11) < 3.7; }
-  Point eye() const { return p + Point{0, 1.52, 0}; }
+  Point eye() const { return p + Point{0, 1.52f - crouch * .56f, 0}; }
   bool touch(Prop b, Point q, float r) const {
     Point t = q - b.pos;
     return abs(t.x) < (b.glass ? 1.8f : .69f) + r &&
@@ -428,17 +430,32 @@ struct Station : Run {
       p.y = lift;
     if (k.a && abs(p.y - floorAt(p)) < .02)
       vy = .165;
-    Point delta = travel(k, yaw) * (aim ? .044f : .088f);
+    bool low = k.duck || (crouch > .05 && blocked(p + Point{0, 1.72, 0}, .26));
+    crouch += clamp(float(low) - crouch, -.1f, .1f);
+    bool running =
+        k.sprint && !low && !aim && !exhausted && hypot(k.lx, k.ly) > .2;
+    stamina = clamp(stamina + (running ? -.34f : .19f), 0.f, 100.f);
+    if (!stamina)
+      exhausted = true;
+    else if (stamina > 25)
+      exhausted = false;
+    Point delta = travel(k, yaw) * (low       ? .038f
+                                    : running ? .145f
+                                    : aim     ? .044f
+                                              : .088f);
+    float recover = min(kick, .003f);
+    pitch += recover;
+    kick -= recover;
     for (Point step : {Point{delta.x, 0, 0}, Point{0, 0, delta.z}}) {
       Point q = p + step;
       if (abs(q.x) > 18 || q.z < -75.6 || q.z > 40 || floorAt(q) > p.y + .12)
         continue;
       if (!blocked(q + Point{0, .23, 0}, .26) &&
-          !blocked(q + Point{0, 1.72, 0}, .26))
+          !blocked(q + Point{0, 1.72f - crouch * .56f, 0}, .26))
         p = q;
     }
     vy -= .011f;
-    if (vy > 0 && blocked(p + Point{0, 1.74f + vy, 0}, .25))
+    if (vy > 0 && blocked(p + Point{0, 1.74f - crouch * .56f + vy, 0}, .25))
       vy = 0;
     float f = floorAt(p);
     p.y += vy;
@@ -460,8 +477,21 @@ struct Station : Run {
         reserve[weapon] -= n;
       }
     }
-    if (k.fire && (ammo || weapon == 3) && cool <= 0 && reload <= 0)
-      fire();
+    if (k.fire && cool <= 0 && reload <= 0) {
+      if (ammo || weapon == 3) {
+        fire();
+        float recoil = (weapon == 0   ? .034f
+                        : weapon == 1 ? .104f
+                        : weapon == 2 ? .025f
+                                      : 0.f) *
+                       (aim ? .55f : 1.f);
+        kick += recoil;
+        pitch -= recoil;
+      } else {
+        fx(35);
+        cool = .36;
+      }
+    }
     for (auto &g : guards)
       if (g.hp > 0) {
         Point v = p - g.pos;
@@ -688,6 +718,10 @@ struct Station : Run {
     weapons[weapon].paint(0, false);
     w.pose({}, 0);
     w.present();
+    if (stamina < 99)
+      box(12, 272, stamina, 3, exhausted ? 0xff5240 : cyan);
+    if (crouch > .5)
+      label("CROUCH", 65, 255, 1.25, gold);
     if (outage && !lamp)
       box(0, 23, 640, 308, ink, 115);
     if (alarm > 0) {

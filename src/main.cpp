@@ -36,7 +36,7 @@ void loadProfile(int index) {
   unlocked = clamp(unlocked, 0, 2);
   volume = clamp(volume, 0, 10);
   string version;
-  if (in >> version && version == "v2") {
+  if (in >> version && (version == "v2" || version == "v3")) {
     in >> music >> sensitivity >> deadzone >> invert >> records.vaults >>
         records.score >> records.metres >> records.champions >> records.trust >>
         records.rails;
@@ -45,6 +45,18 @@ void loadProfile(int index) {
           std::span(records.tune, 4), std::span(records.cards, 78)})
       for (auto &n : group)
         in >> n;
+    if (version == "v3") {
+      in >> records.starter;
+      for (auto &n : records.owned) {
+        in >> n;
+        n = clamp(n, 0, 2);
+      }
+      for (auto &row : records.lists)
+        for (auto &n : row) {
+          in >> n;
+          n = clamp(n, 0, 2);
+        }
+    }
     music = clamp(music, 0, 10);
     sensitivity = clamp(sensitivity, 2, 20);
     deadzone = clamp(deadzone, 0, 40);
@@ -138,13 +150,19 @@ void save() {
   if (test || savePath.empty())
     return;
   ofstream out(savePath + ".tmp");
-  out << completed << " " << volume << " " << scan << " " << unlocked << " v2 "
+  out << completed << " " << volume << " " << scan << " " << unlocked << " v3 "
       << music << " " << sensitivity << " " << deadzone << " " << invert << " "
       << records.vaults << " " << records.score << " " << records.metres << " "
       << records.champions << " " << records.trust << " " << records.rails;
   for (auto group : {std::span(records.times, 3), std::span(records.paint, 4),
                      std::span(records.tune, 4), std::span(records.cards, 78)})
     for (auto n : group)
+      out << " " << n;
+  out << " " << records.starter;
+  for (int n : records.owned)
+    out << " " << n;
+  for (auto &row : records.lists)
+    for (int n : row)
       out << " " << n;
   out.close();
   if (!out)
@@ -187,8 +205,7 @@ void motor() {
     return;
   }
   SDL_SetAudioStreamGain(e.output, volume * .038f);
-  SDL_SetAudioStreamFrequencyRatio(
-      e.output, .68f + fmod(abs(g->cars[0].speed), 15.f) * .045f);
+  SDL_SetAudioStreamFrequencyRatio(e.output, .68f + g->cars[0].rpm / 8900.f);
   if (SDL_GetAudioStreamQueued(e.output) < 4096)
     SDL_PutAudioStreamData(e.output, e.data, e.size);
 }
@@ -368,6 +385,8 @@ void paint() {
     label(s.title + "     /     ESC  PAUSE", 320, 6, 1.4);
     box(0, 331, 640, 29, ink);
     string instructions = s.help;
+    if (auto *a = get_if<Arcana>(&game); a && a->table != Arcana::Closed)
+      instructions = "D-PAD SELECT    /    OPTIONS PAUSE";
     if (auto *g = get_if<Race>(&game); g && g->screen != Race::Driving)
       instructions = "LEFT / RIGHT    A  CONFIRM    B  BACK";
     if (auto *g = get_if<Depths>(&game); g && g->map)
@@ -824,6 +843,36 @@ bool smoke() {
     ride.tick({});
   if (ride.score < 500)
     return false;
+  Arcana built;
+  built.tick({.action = true});
+  built.tick({.use = true, .aim = true});
+  if (!built.legal())
+    return false;
+  built.list()[0] = 3;
+  if (built.legal())
+    return false;
+  built.assemble();
+  if (SDL_getenv("DEMO_CAPTURE")) {
+    built.paint();
+    capture("editor");
+  }
+  built.tick({.use = true});
+  if (built.table != Arcana::Match || built.human.grip.size() != 4)
+    return false;
+  if (SDL_getenv("DEMO_CAPTURE")) {
+    built.paint();
+    capture("constructed");
+  }
+  built.human.field[0].hp = 100;
+  built.tick({.use = true});
+  built.tick({.use = true});
+  if (built.human.field[0].charge != 1)
+    return false;
+  built.tick({.x = true});
+  for (int i = 0; i < 76; i++)
+    built.tick({});
+  if (built.turn != 1)
+    return false;
   Arcana chain;
   for (int i = 0; i < 3; i++) {
     chain.tick({.a = true, .step = 1});
@@ -973,6 +1022,11 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 3; i++) {
     sheets[i] = load(("assets/oracle" + num(i) + ".png").c_str());
     if (!sheets[i])
+      return 6;
+  }
+  for (int i = 0; i < 22; i++) {
+    major[i] = load(("assets/major/" + num(i) + ".png").c_str());
+    if (!major[i] || major[i]->w != 1024 || major[i]->h != 256)
       return 6;
   }
   clay = load("assets/clay.png");
@@ -1165,6 +1219,14 @@ int main(int argc, char **argv) {
                    : keys[SDL_SCANCODE_P] ? 3
                                           : 0;
     }
+    k.sprint =
+        keys[SDL_SCANCODE_LALT] ||
+        (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    k.duck = keys[SDL_SCANCODE_C] ||
+             (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    k.grip =
+        keys[SDL_SCANCODE_G] ||
+        (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
     k.jumpHeld = keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN] ||
                  keys[SDL_SCANCODE_A] ||
                  (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH));

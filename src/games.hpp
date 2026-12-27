@@ -8,7 +8,7 @@ struct Input {
   int step = 0;
   float lx = 0, ly = 0, rx = 0, ry = 0;
   float lt = 0, rt = 0;
-  bool hand = false;
+  bool hand = false, sprint = false, duck = false, grip = false;
   bool action = false;
   int p2 = 0, p2attack = 0;
   bool p2guard = false, p2jump = false;

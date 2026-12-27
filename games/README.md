@@ -31,3 +31,19 @@ For example, run `build/DemoDisk.app/Contents/MacOS/DemoDisk --game yokai` after
 ## Profiles
 
 Open Options from the carousel and use up/down and left/right. Memory Card switches between three independent profiles. The first reads the old four-value profile format. A successful save stages a new file and preserves the previous file with a .bak suffix. Records and settings persist, active matches do not. No game grants rewards to another game.
+
+## Constructed Arcana
+
+From Packs press R1 (Q). Browse with the D-pad. Square adds a copy, Cross removes one, L1 shows the list and R1 cycles three saved decks. L2 + Triangle replaces the current list with an automatic build. Circle returns to Packs. Triangle starts a CPU battle with exactly 20 owned cards, at least one Major and up to two copies of each card.
+
+Play Major cards to fill three reserve slots. Use R1 to choose a creature, Triangle to attach one energy per turn, Circle to retreat for one energy, Cross to play a card and Square to attack or pass. Win by scoring three knockouts or eliminating the last opposing creature. Draft remains a separate mode.
+
+## Additional controls and events
+
+- White Signal adds sprint (L3 / Left Alt) and crouch (R3 / C).
+- Willow Reins adds horse recall (R1) and camera recentering (L2). Approach hurdles straight at speed.
+- Feudal Ice marks the danger zones before spikes rise in Mayhem.
+- Techno Treefrog can grapple a nearby higher platform with Up + Circle.
+- Y2K RCR shifts automatically. Watch the rev counter for gear changes.
+- Summit Rush charges jumps on hold. Release to launch and let go of L1 before landing a Method.
+- Toki Doki Yokai allows a breaker with R1 during a chain of two or more hits for 25 meter. Triangle toggles practice regions.

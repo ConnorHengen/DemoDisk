@@ -2,6 +2,7 @@
 struct Valley : Run {
   bool riding = false, started = false, won = false;
   Mount mount;
+  bool called = false;
   float gaitSpeed = 0;
   Valley() { mount.level = clamp(records.trust, 0, 4); }
   bool stable = false, training = false;
@@ -111,10 +112,40 @@ struct Valley : Run {
       mount.energy -= 18;
       fx(10);
     }
+    if (!mount.mounted && k.action) {
+      called = true;
+      fx(50);
+      tell("HORSE CALLED");
+    }
+    if (called && !mount.mounted) {
+      float range = distance(p, horse);
+      if (range < 1.75f) {
+        called = false;
+        mount.speed = 0;
+      } else {
+        horseYaw = atan2(p.x - horse.x, p.z - horse.z);
+        Point q = horse + Point{sin(horseYaw), 0, cos(horseYaw)} * .13f;
+        if (clear(q)) {
+          horse = q;
+          mount.speed = 7;
+          mount.dist += .13f;
+        } else {
+          called = false;
+          mount.speed = 0;
+          tell("PATH BLOCKED");
+        }
+      }
+    }
+    if (k.aim)
+      yaw += atan2(sin(facing - yaw), cos(facing - yaw)) * .15f;
     Point delta = travel(k, yaw);
     float strength = hypot(delta.x, delta.z);
-    if (strength > .01)
-      facing = atan2(delta.x, delta.z);
+    if (strength > .01) {
+      float desiredYaw = atan2(delta.x, delta.z);
+      float angle = atan2(sin(desiredYaw - facing), cos(desiredYaw - facing));
+      float turn = .15f - .004f * min(gaitSpeed, 20.f);
+      facing = mount.mounted ? facing + clamp(angle, -turn, turn) : desiredYaw;
+    }
     float speed =
         mount.mounted
             ? (mount.energy > 0 ? (sprint > 0 ? 17 : 8) + mount.level : 5)
@@ -196,7 +227,15 @@ struct Valley : Run {
             clamp(mount.energy + (strength > .75 ? -.046f : .17f), 0.f, 100.f);
         horse = p;
         horseYaw = facing;
-        if (k.a && jump == 0) {
+        bool hurdle = false;
+        for (auto rail : hurdles) {
+          Point diff = rail - p;
+          float along = diff.x * sin(facing) + diff.z * cos(facing);
+          if (gaitSpeed > 5 && along > 0 && along < gaitSpeed * .25f &&
+              abs(diff.x) < 1.75 && abs(cos(facing)) > .75)
+            hurdle = true;
+        }
+        if ((k.a || hurdle) && jump == 0) {
           vy = .185;
           fx(16);
         }

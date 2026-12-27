@@ -124,6 +124,7 @@ struct Depths : Run {
     bugs.clear();
     graceTicks = bufferTicks = 0;
     rising = false;
+    pull = 0;
     vault = 0;
     fill_n(doors, 3, 0);
     punch = spark = smash = bonus = prize = 0;
@@ -160,6 +161,26 @@ struct Depths : Run {
   }
   float py(int i) { return 232 - (i * (room + 1) + i / 4) % 3 * 32; }
   static constexpr float mouth = 16, tongueHeight = 45;
+  float hookX = -1, hookY = 0;
+  int pull = 0;
+  void grapple() {
+    float best = 200;
+    for (int i = 0; i < count; i++) {
+      float u = px(i, elapsed), h = py(i);
+      float dist = hypot(x - u, y - h);
+      if (cracks[i] < .52f && (u - x) * dir > 20 && dist < best && h < y - 15) {
+        best = dist;
+        hookX = u;
+        hookY = h;
+        pull = 13;
+      }
+    }
+    if (pull) {
+      fx(1);
+      attack = 0;
+      standing = -1;
+    }
+  }
   float reach() {
     return (room >= 2 ? 170 : 118) * sin(3.14159f * attack / .32f);
   }
@@ -238,6 +259,20 @@ struct Depths : Run {
       dir = k.dx;
     if (standing >= 0)
       x += px(standing, elapsed) - px(standing, elapsed - 1.f / 60);
+    if (k.b && k.dy < 0 && !pull && !punch)
+      grapple();
+    if (pull) {
+      x += (hookX - x) / pull;
+      y += (hookY - 14 - y) / pull;
+      vy = 0;
+      standing = -1;
+      jumps = 1;
+      if (!--pull) {
+        vy = -4.6;
+        fx(21);
+      }
+      return;
+    }
     float prev = ground(x);
     x += k.dx * (wings > 0 ? 4.5f : 3.3f);
     if (k.a)
@@ -641,9 +676,13 @@ struct Depths : Run {
           label("!", b.x - cam, b.y - 79, 2, gold);
       }
     float u = x - cam;
+    if (pull)
+      for (int i = -2; i <= 2; i++)
+        line(u, y - 45 + i, hookX - cam, hookY + i, i == -2 ? white : 0xec4577);
     if (shield)
       frame(treasure, 8 + cycle, u, y + 8, 88);
-    int pose = death > 0    ? 20 + min(3, int(death * 5))
+    int pose = pull         ? 13
+               : death > 0  ? 20 + min(3, int(death * 5))
                : punch > 0  ? (punch > .21f ? 15 : 16)
                : attack > 0 ? 13
                : vy < 0     ? 9

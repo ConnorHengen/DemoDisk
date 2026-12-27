@@ -118,6 +118,7 @@ struct App : Art {
     g.practice = mode == 2;
     g.shootout = mode == 3;
     g.classic = classic;
+    g.arenaId = venue;
     g.duration = g.clock = seconds();
     g.reset();
     for (int i = 0; i < 12; i++) {
@@ -325,6 +326,19 @@ struct App : Art {
              teams[club[t]]["players"][i % 6]["number"]);
     };
     arena(venue);
+    if (g.hazards() && g.hazardPhase() > 4) {
+      for (int s : {-1, 1}) {
+        V c = g.trap(s);
+        for (int j = 0; j < 16; j++) {
+          float t = j * PI / 8;
+          DrawSphereEx(xyz(c + V{cosf(t), sinf(t)} * 1.8f, .08), .12, 4, 3,
+                       g.hazardPhase() > 6 ? wine : gold);
+        }
+        if (g.hazardPhase() > 6)
+          for (int j = -1; j <= 1; j++)
+            DrawCylinder(xyz(c + V{float(j), 0}, .52), .28, .03, 1, 6, wine);
+      }
+    }
     if (!g.shootout) {
       Player referee;
       referee.face = {.23f, 1};

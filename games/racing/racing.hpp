@@ -18,6 +18,8 @@ struct Race : Run {
   static constexpr float dt = 1.f / 60;
   struct Auto {
     Point p{}, v{};
+    int gear = 1;
+    float rpm = 950, shift = 0;
     float yaw = 0, steer = 0, speed = 0, damage = 0, spin = 0, body = 0,
           vertical = 0, roll = 0, pitch = 0, wheel[4] = {};
     int segment = 0, progress = 0, id = 0;
@@ -161,6 +163,18 @@ struct Race : Run {
     c.steer += (steer - c.steer) * .15f;
     float turn = c.steer * .53f / (1 + abs(speed) * .054f);
     float yawRate = clamp(speed * tan(turn) / 2.65f, -1.55f, 1.55f);
+    float band = m.limit / 6.f;
+    int targetGear = clamp(1 + int(max(0.f, speed) / band), 1, 6);
+    c.shift = max(0.f, c.shift - dt);
+    if (targetGear != c.gear && !c.shift &&
+        (targetGear > c.gear || speed < (c.gear - 1) * band - 1.4f)) {
+      c.gear = targetGear;
+      c.shift = .13f;
+      if (&c == cars)
+        fx(38);
+    }
+    c.rpm =
+        clamp(950 + max(0.f, speed) * 6700 / (band * c.gear), 950.f, 8000.f);
     float accel =
         gas * (speed < -.4f
                    ? 24
@@ -169,6 +183,8 @@ struct Race : Run {
                                                                     : 1.f) *
                          (1 - c.damage * .005f)) -
         brake * (speed > .4f ? 26 : 7);
+    if (c.shift && accel > 0)
+      accel *= .35f;
     c.brake = brake > .05;
     if (slide)
       accel -= speed * .6f;
@@ -594,6 +610,9 @@ struct Race : Run {
     turbo((c.speed < -.5 ? "R " : "") + num(abs(c.speed) * 3.6) + " KM/H", 520,
           256, 2.4);
 
+    box(453, 285, 133, 6, ink);
+    box(453, 285, c.rpm / 8000 * 133, 6, c.rpm > 7000 ? 0xff3344 : cyan);
+    label("G" + num(c.gear) + "   " + num(c.rpm) + " RPM", 520, 235, 1.3, gold);
     label("DAMAGE " + num(c.damage) + " %", 520, 304, 1.3, gold);
     if (time < 0)
       label(num(1 - int(time)), 320, 99, 7, gold);

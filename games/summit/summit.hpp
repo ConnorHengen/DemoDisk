@@ -1,6 +1,7 @@
 struct Summit : Run {
   float x = 0, v = 0, d = 0, y = 0, vy = 0, speed = 18, boost = 40;
   int hp = 3, grace = 0, score = 0, spin = 0, combo = 0, msg = 0;
+  int grabbed = 0, charge = 0;
   bool flip = false, grind = false;
   int zone() const { return int(d / 380) % 3; }
   float rail(float z) { return int(z / 152) % 2 ? -3 : 3; }
@@ -42,9 +43,17 @@ struct Summit : Run {
     grind = onRail;
     int old = int(d / 19);
     d += speed / 60;
-    if (k.a && !y) {
-      vy = 9;
+    if (k.jumpHeld && !y)
+      charge = min(32, charge + 1);
+    if ((k.a || charge) && !k.jumpHeld && !y) {
+      vy = 9 + charge * .13f;
+      charge = 0;
       fx(40);
+    }
+    if (y > 0) {
+      charge = 0;
+      if (k.grip)
+        grabbed++;
     }
     if (y && !spin && (k.b || k.x)) {
       spin = 28;
@@ -55,7 +64,12 @@ struct Summit : Run {
       combo++;
     y += (vy -= .38f) / 60;
     if (y <= 0) {
-      if (spin > 6) {
+      if (grabbed >= 10 && !k.grip && spin <= 6) {
+        score += grabbed * 8;
+        combo++;
+      }
+      grabbed = 0;
+      if (spin > 6 || k.grip && combo) {
         combo = 0;
         speed *= .45;
         fx(42);
@@ -158,6 +172,8 @@ struct Summit : Run {
     float t = spin * .2244f;
     w.pose({x, (grind ? .75f : y) + .15f, 0}, .37 + v * .035 + (flip ? 0 : t),
            -v * .018, .23 + (flip ? t : 0));
+    if (charge)
+      box(280, 105, charge * 2, 4, gold);
     w.block({}, .23, .085, 1, -1, 0xff2079);
     for (int s : {-1, 1}) {
       w.block({0, .08f, s * .31f}, .19, .61, .17, -1, 0x242148, .72);
@@ -181,6 +197,10 @@ struct Summit : Run {
     w.present();
     const char *areas[] = {"TIMBER RUN", "ICE SHELF", "NEON RIDGE"};
     label(areas[zone()], 320, 304, 1.45, ink);
+    if (grabbed)
+      turbo("METHOD  +" + num(grabbed * 8), 320, 118, 1.8, ink);
+    if (charge)
+      box(280, 105, charge * 2, 4, gold);
     if (grind)
       turbo("RAIL SLIDE", 320, 130, 2.4, gold);
     if (!hp)
