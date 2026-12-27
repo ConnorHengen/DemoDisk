@@ -119,6 +119,8 @@ struct App : Art {
     g.shootout = mode == 3;
     g.classic = classic;
     g.arenaId = venue;
+    for (int t = 0; t < 2; t++)
+      g.school[t] = club[t] % 4;
     g.duration = g.clock = seconds();
     g.reset();
     for (int i = 0; i < 12; i++) {
@@ -336,7 +338,11 @@ struct App : Art {
         }
         if (g.hazardPhase() > 6)
           for (int j = -1; j <= 1; j++)
-            DrawCylinder(xyz(c + V{float(j), 0}, .52), .28, .03, 1, 6, wine);
+            if (g.arenaId % 3 == 1)
+              DrawSphereEx(xyz(c + V{float(j), 0}, .52), .6, 8, 6, gold);
+            else
+              DrawCylinder(xyz(c + V{float(j), 0}, .52), .28, .03, 1, 6,
+                           g.arenaId % 3 == 2 ? snow : wine);
       }
     }
     if (!g.shootout) {
@@ -357,6 +363,24 @@ struct App : Art {
                        .51f + k * .064f, .51f + k * .064f, .006f, 18,
                        Fade(navy, .066f));
         athlete(i);
+        if (g.hazards() && g.spell[i / 6] > 0)
+          for (int j = 0; j < 6; j++) {
+            float a = g.time * 5 + j * PI / 3;
+            DrawSphereEx(xyz(u.p + V{cosf(a), sinf(a)} * .82f,
+                             .29f + .16f * sinf(2 * a)),
+                         .07f, 4, 3,
+                         g.school[i / 6] == 0   ? wine
+                         : g.school[i / 6] == 1 ? snow
+                                                : gold);
+          }
+        if (g.hazards() && u.down > .45f)
+          for (int j = 0; j < 5; j++) {
+            float a = 1.25f * j + u.down;
+            DrawSphereEx(
+                xyz(u.p + V{cosf(a), sinf(a)} * .88f, 1.1f + .3f * sinf(a * 3)),
+                .1f, 4, 3, gold);
+          }
+
         if (u.v.len() > 7)
           for (int n = 0; n < 11; n++) {
             float age = fmodf(g.time * 4 + n * .091f, 1.f);
@@ -402,6 +426,28 @@ struct App : Art {
         if (g.a[i].penalty > 0)
           text("Penalty  " + to_string(int(ceil(g.a[i].penalty))), x + 50, 80,
                22, wine);
+    }
+    if (g.hazards()) {
+      const char *names[] = {"DRAGON", "FROST", "SIEGE", "SHIELD"};
+      for (int t = 0; t < 2; t++) {
+        int x = 460 + 205 * t;
+        box(x, 18, 195, 59);
+        text(string(names[g.school[t]]) +
+                 (g.spell[t] > 0 ? "  " + to_string(int(ceil(g.spell[t]))) + "s"
+                  : g.mana[t] >= 100 ? " READY"
+                                     : ""),
+             x + 97, 22, 19, gold);
+        DrawRectangle(x + 10, 49, int(1.7 * g.mana[t]), 6, gold);
+        for (int j = 0; j < 3 - g.armour[g.active[t]]; j++)
+          DrawRectangle(x + 10 + j * 22, 60, 17, 6, snow);
+      }
+      if (g.mana[0] >= 100)
+        text("BRAKE + POKE    /    CAST", 640, 92, 21, gold);
+      if (g.hazardPhase() > 4)
+        text(g.arenaId % 3 == 0   ? "SPIKES"
+             : g.arenaId % 3 == 1 ? "ROLLING FIRE"
+                                  : "FROST TRAP",
+             1010, 27, 26, wine);
     }
     int sec = int(ceil(g.clock));
     heading(g.practice ? "Practice"

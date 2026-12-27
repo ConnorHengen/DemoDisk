@@ -57,6 +57,36 @@ void loadProfile(int index) {
           n = clamp(n, 0, 2);
         }
     }
+    if (version == "v3" && in >> records.events >> records.cash) {
+      records.events = clamp(records.events, 0, 255);
+      records.cash = clamp(records.cash, 0, 1000000);
+      for (int &v : records.engines) {
+        in >> v;
+        v = clamp(v, 0, 3);
+      }
+    }
+    for (int &v : records.setup)
+      if (in >> v)
+        v = clamp(v, 0, 2);
+    for (int &v : records.mixLevel)
+      if (in >> v)
+        v = clamp(v, 0, 10);
+    for (auto &v : records.runs)
+      if (in >> v)
+        v = max(0, v);
+    for (auto &v : records.cogs)
+      if (in >> v)
+        v = clamp(v, 0, 7);
+    for (int &v : records.kits)
+      if (in >> v)
+        v = clamp(v, 0, 2);
+    if (in >> records.shoes >> records.breed >> records.delivery >>
+        records.rider) {
+      records.shoes &= 31;
+      records.breed = clamp(records.breed, 0, 2);
+      records.rider &= 1;
+      records.delivery &= 1;
+    }
     music = clamp(music, 0, 10);
     sensitivity = clamp(sensitivity, 2, 20);
     deadzone = clamp(deadzone, 0, 40);
@@ -98,7 +128,11 @@ void sound(int i) {
     }
   }
   if (stream) {
-    SDL_SetAudioStreamGain(stream, volume * music * .01f);
+    SDL_SetAudioStreamGain(stream, volume * music * .01f *
+                                       (mode == Play || mode == Pause
+                                            ? records.mixLevel[slot] * .1f
+                                            : 1.f) *
+                                       (mode == Pause ? .45f : 1.f));
     if (SDL_GetAudioStreamQueued(stream) < 4096)
       SDL_PutAudioStreamData(stream, wav, length);
   }
@@ -164,6 +198,21 @@ void save() {
   for (auto &row : records.lists)
     for (int n : row)
       out << " " << n;
+  out << " " << records.events << " " << records.cash;
+  for (int v : records.engines)
+    out << " " << v;
+  for (int v : records.setup)
+    out << " " << v;
+  for (int v : records.mixLevel)
+    out << " " << v;
+  for (auto v : records.runs)
+    out << " " << v;
+  for (auto v : records.cogs)
+    out << " " << v;
+  for (auto v : records.kits)
+    out << " " << v;
+  out << " " << records.shoes << " " << records.breed << " " << records.delivery
+      << " " << records.rider;
   out.close();
   if (!out)
     return;
@@ -280,6 +329,14 @@ void tick(Input k, bool back, bool any) {
     }
     break;
   case Pause:
+    if (k.step && slot) {
+      if (k.dy)
+        records.mixLevel[slot] = clamp(records.mixLevel[slot] - k.step, 0, 10);
+      else
+        records.setup[slot] = (records.setup[slot] + k.step + 3) % 3;
+      fx(38);
+      save();
+    }
     if (back || k.a)
       change(Play);
     else if (k.b)
@@ -381,19 +438,51 @@ void paint() {
     box(0, 348, 640 * timer / 5, 3, cyan);
   } else {
     visit([](auto &g) { g.paint(); }, game);
-    box(0, 0, 640, 23, ink);
-    label(s.title + "     /     ESC  PAUSE", 320, 6, 1.4);
-    box(0, 331, 640, 29, ink);
-    string instructions = s.help;
-    if (auto *a = get_if<Arcana>(&game); a && a->table != Arcana::Closed)
-      instructions = "D-PAD SELECT    /    OPTIONS PAUSE";
-    if (auto *g = get_if<Race>(&game); g && g->screen != Race::Driving)
-      instructions = "LEFT / RIGHT    A  CONFIRM    B  BACK";
-    if (auto *g = get_if<Depths>(&game); g && g->map)
-      instructions = "CLEAR A STAGE TO OPEN THE NEXT TRAIL";
-    label(instructions, 320, 340, 1.35);
-    if (mode == Pause)
-      panel("PAUSED", "A RESUME    X RESTART    B MENU");
+    if (mode == Pause) {
+      box(0, 305, 640, 55, ink, 220);
+      label(s.title, 320, 311, 1.5, gold);
+      label(s.help, 320, 335, 1.35);
+    }
+    if (mode == Pause) {
+      if (!slot)
+        panel("PAUSED", "A RESUME    X RESTART    B MENU");
+      else {
+        static constexpr Color accent[] = {gold,     0xffb141, 0xffde94,
+                                           gold,     0xcaf550, 0x48faff,
+                                           0xff529d, 0xfd6631};
+        static constexpr const char *rows[][3] = {
+            {"", "", ""},
+            {"FOV 90", "FOV 100", "FOV 75"},
+            {"CHASE", "WIDE VIEW", "CLOSE VIEW"},
+            {"", "", ""},
+            {"NORMAL RUN", "AUTO RUN", "PRECISION"},
+            {"AUTO", "MANUAL", "AUTO / FAR CAM"},
+            {"ALL MOUNTAIN", "FREESTYLE", "SPEED BOARD"},
+            {"STANDARD", "TRAINING GUARD", "TRAINING REVERSAL"}};
+        Color c = accent[slot];
+        box(0, 0, 640, 305, ink, 115);
+        box(122, 42, 396, 242, ink, 236);
+        box(122, 42, 396, 4, c);
+        turbo(s.title, 320, 65, 2.6, c);
+        label(string("<   ") + rows[slot][records.setup[slot]] + "   >", 320,
+              111, 1.9);
+        label("UP / DOWN    MUSIC", 320, 149, 1.3, c);
+        for (int i = 0; i < 10; i++)
+          box(213 + 22 * i, 170, 18, 7,
+              i < records.mixLevel[slot] ? c : 0x393446);
+        label("A RESUME     X RESTART     B MENU", 320, 203, 1.6);
+        static constexpr const char *tips[] = {
+            "",
+            "L3 RUN   R3 CROUCH   Y LIFT   R2 THROW",
+            "R1 CALL   L1 RECENTER   R2 BRAKE",
+            "",
+            "UP + B GRAPPLE    DOWN + X MAP",
+            "R1 CAMERA   L1 REAR   R3 RESET",
+            "STICK SPIN / FLIP   RELEASE BEFORE LANDING",
+            "DOUBLE TAP DASH    R1 BREAK    L2 GUARD"};
+        label(tips[slot], 320, 249, 1.3, c);
+      }
+    }
     if (mode == End)
       visit(
           [](auto &g) {
@@ -838,10 +927,17 @@ bool smoke() {
     ride.tick({});
   if (!ride.y)
     return false;
-  ride.tick({.b = true});
+  for (int i = 0; i < 26; i++)
+    ride.tick({.lx = 1});
   for (int i = 0; i < 90; i++)
     ride.tick({});
-  if (ride.score < 500)
+  Summit bail;
+  bail.y = .03f;
+  bail.rotation = 89;
+  bail.air = 10;
+  bail.vy = -4;
+  bail.tick({});
+  if (!bail.wipe || ride.flights != 1 || ride.score < 500)
     return false;
   Arcana built;
   built.tick({.action = true});
@@ -960,7 +1056,7 @@ int main(int argc, char **argv) {
     if (!getline(manifest, s.id, '|') || !getline(manifest, s.title, '|') ||
         !getline(manifest, s.help))
       return 3;
-  for (int i = 0; i < 7; i++) {
+  for (int i = 0; i < 9; i++) {
     SDL_AudioSpec spec;
     Uint8 *data = nullptr;
     Uint32 count = 0;
@@ -1026,7 +1122,8 @@ int main(int argc, char **argv) {
   }
   for (int i = 0; i < 22; i++) {
     majorTextures[i] = load(("assets/major/" + num(i) + ".png").c_str());
-    if (!majorTextures[i] || majorTextures[i]->w != 1024 || majorTextures[i]->h != 256)
+    if (!majorTextures[i] || majorTextures[i]->w != 1024 ||
+        majorTextures[i]->h != 256)
       return 6;
   }
   clay = load("assets/clay.png");
@@ -1122,8 +1219,10 @@ int main(int argc, char **argv) {
       if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         any = true;
         auto c = e.key.key;
+        if (slot == 1 && mode == Play && c >= SDLK_1 && c <= SDLK_4)
+          k.weaponSlot = 1 + c - SDLK_1;
         k.a |= c == SDLK_RETURN || c == SDLK_SPACE ||
-               (c == SDLK_A && !(mode == Play && slot >= 1 && slot <= 3));
+               (c == SDLK_A && !(mode == Play && slot >= 1 && slot <= 6));
         k.action |= c == SDLK_Q;
 
         k.use |= c == SDLK_E;
@@ -1138,12 +1237,19 @@ int main(int argc, char **argv) {
       if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         any = true;
         auto c = e.gbutton.button;
+        if (slot == 1 && mode == Play && c >= SDL_GAMEPAD_BUTTON_DPAD_UP &&
+            c <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
+          k.weaponSlot = 1 + c - SDL_GAMEPAD_BUTTON_DPAD_UP;
         k.a |= c == SDL_GAMEPAD_BUTTON_SOUTH;
         k.b |= c == SDL_GAMEPAD_BUTTON_EAST;
         k.x |= c == SDL_GAMEPAD_BUTTON_WEST;
         k.action |= c == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
         k.use |= c == SDL_GAMEPAD_BUTTON_NORTH;
         back |= c == SDL_GAMEPAD_BUTTON_START || c == SDL_GAMEPAD_BUTTON_BACK;
+      }
+      if (mode == Play && slot == 0) {
+        if (auto *arc = get_if<Arcana>(&game); arc && arc->pointer(e, k))
+          continue;
       }
       if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
           !(mode == Play && slot == 1)) {
@@ -1180,6 +1286,10 @@ int main(int argc, char **argv) {
                 SDL_GAMEPAD_AXIS_LEFTY, 1) -
            held(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP,
                 SDL_GAMEPAD_AXIS_LEFTY, -1);
+    if (slot == 1 && mode == Play) {
+      k.dx = keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT];
+      k.dy = keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP];
+    }
     auto axis = [&](SDL_GamepadAxis a) {
       float t = pad ? SDL_GetGamepadAxis(pad, a) / 32768.f : 0;
       return copysign(
@@ -1228,12 +1338,15 @@ int main(int argc, char **argv) {
         keys[SDL_SCANCODE_G] ||
         (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
     k.jumpHeld = keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN] ||
-                 keys[SDL_SCANCODE_A] ||
+                 (slot == 0 && keys[SDL_SCANCODE_A]) ||
                  (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH));
     if (slot == 6 && mode == Play)
       k.use = keys[SDL_SCANCODE_E] ||
               (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_NORTH));
-    k.hand = keys[SDL_SCANCODE_SPACE] ||
+    k.squareHeld = keys[SDL_SCANCODE_X] ||
+                   (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST));
+    k.hand = ((slot == 5 || slot == 6) ? keys[SDL_SCANCODE_B]
+                                       : keys[SDL_SCANCODE_SPACE]) ||
              (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST));
     int direction = k.dx ? k.dx : k.dy;
     if (direction != previous && direction)
@@ -1246,6 +1359,7 @@ int main(int argc, char **argv) {
     while (lag >= 1. / 60) {
       tick(k, back, any);
       lag -= 1. / 60;
+      k.weaponSlot = 0;
       k.a = k.b = k.x = k.action = false;
       if (slot != 6 || mode != Play)
         k.use = false;
@@ -1254,9 +1368,9 @@ int main(int argc, char **argv) {
     }
     motor();
     if (!(slot == 3 && mode == Play))
-      sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6
-                ? 6
-                : slot);
+      sound(mode == Menu || mode == Settings || mode == Boot ? 6
+            : slot >= 6                                      ? slot + 1
+                                                             : slot);
     color(0);
     SDL_RenderClear(r);
     paint();

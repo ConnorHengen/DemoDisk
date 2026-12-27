@@ -4,6 +4,15 @@ bool playTests() {
     cerr << "Gameplay failure at " << __LINE__ << " " << #x;                   \
     return false;                                                              \
   }
+  Station puzzle;
+  puzzle.cargo[0].pos = Station::plate + Point{0, .4f, 0};
+  puzzle.tick({});
+  CHECK(puzzle.power && puzzle.bypass);
+  Summit gate;
+  gate.d = 18.95f;
+  gate.x = 4;
+  gate.tick({});
+  CHECK(gate.route == 1 && gate.score >= 250);
   Depths d;
   d.enter(0);
   d.x = 335;
@@ -30,6 +39,13 @@ bool playTests() {
   for (int i = 0; i < 70; i++)
     fall.tick({});
   CHECK(fall.x == 35 && fall.hp == 8);
+  Station cargo;
+  cargo.p = {1.25f, 0, 3};
+  cargo.pitch = .56f;
+  cargo.tick({.use = true});
+  CHECK(cargo.carried == 0);
+  cargo.tick({.fire = true});
+  CHECK(cargo.carried < 0 && cargo.ammo == 12 && cargo.cargo[0].velocity.z > 0);
   Station s;
   s.tick({.fire = true});
   CHECK(s.guards[0].hp == 0 && s.ammo == 11);
@@ -184,10 +200,18 @@ bool playTests() {
   equipment.fire();
   CHECK(any_of(equipment.walls.begin(), equipment.walls.end(),
                [](auto &panel) { return panel.tile == 33; }));
-#undef CHECK
   return true;
 }
 bool raceTest() {
+  Race tour;
+  tour.tick({.step = 1});
+  tour.tick({.a = true});
+  tour.tick({.a = true});
+  tour.tick({.a = true});
+  CHECK(tour.career && tour.laps() == 1 && tour.screen == Race::Driving);
+  tour.time = 1;
+  tour.tick({.rt = 1, .jumpHeld = true});
+  CHECK(tour.burning && tour.boost < 1.5);
   Race g;
   g.tick({.a = true});
   g.tick({.step = 1});
@@ -229,3 +253,4 @@ bool raceTest() {
   }
   return true;
 }
+#undef CHECK

@@ -71,12 +71,32 @@ struct Race : Run {
     q.y = elevation(q);
     return q;
   }
+  bool career = false, burning = false, drafting = false;
+  int eventId = 0, purse = 0;
+  const char *events[8] = {"FIRST LIGHT", "NIGHT SHIFT", "HAIRPIN",
+                           "SPEED LINE",  "SIDEWAYS",    "CROSS TOWN",
+                           "HEADLINER",   "LAST CALL"};
+  int laps() const { return career && eventId % 2 == 0 ? 1 : 2; }
+  int requiredRank() const { return eventId < 3 ? 3 : eventId < 6 ? 2 : 1; }
+  int driftGoal() const { return eventId == 4 ? 450 : eventId == 6 ? 800 : 0; }
+  int viewMode = 0;
+  float look = 0;
+  bool rear = false;
+  float squeal = 0;
   int drift = 0, banked = 0;
+  struct Mark {
+    Point start, end;
+  };
+  vector<Mark> rubber;
+
+  bool lastKit = false;
   void start() {
-    drift = banked = 0;
+    drift = banked = purse = 0;
+    rubber.clear();
+    burning = drafting = false;
     build();
     fill_n(cooldown, 12, 0);
-    boost = 0;
+    boost = 1.5;
     time = -3;
     screen = Driving;
     rank = 1;
@@ -166,7 +186,8 @@ struct Race : Run {
     float band = m.limit / 6.f;
     int targetGear = clamp(1 + int(max(0.f, speed) / band), 1, 6);
     c.shift = max(0.f, c.shift - dt);
-    if (targetGear != c.gear && !c.shift &&
+    if ((&c != cars || records.setup[5] != 1) && targetGear != c.gear &&
+        !c.shift &&
         (targetGear > c.gear || speed < (c.gear - 1) * band - 1.4f)) {
       c.gear = targetGear;
       c.shift = .13f;
@@ -183,13 +204,21 @@ struct Race : Run {
                                                                     : 1.f) *
                          (1 - c.damage * .005f)) -
         brake * (speed > .4f ? 26 : 7);
+    if (&c == cars && records.setup[5] == 1 && accel > 0) {
+      if (c.rpm > 7750)
+        accel = -4;
+      else
+        accel *= clamp((c.rpm - 850) / 2800, .42f, 1.1f);
+    }
     if (c.shift && accel > 0)
       accel *= .35f;
     c.brake = brake > .05;
     if (slide)
       accel -= speed * .6f;
     accel -= speed * (.03f + abs(speed) * m.power / (m.limit * m.limit));
-    bool nitro = &c == cars && boost > 0 && gas > .2;
+    if (&c == cars && gas > .2)
+      accel += gas * (records.engines[model] * 1.4f + (drafting ? 3 : 0));
+    bool nitro = &c == cars && burning && gas > .2;
     if (nitro)
       accel += 17;
     float longitudinal =
@@ -215,9 +244,9 @@ struct Race : Run {
     c.speed = dot(c.v, forward(c.yaw));
     c.spin += c.speed * dt / .36f;
     suspension(c, accel, yawRate * speed);
-    if (&c == cars && abs(side) > 5 && impact <= 0) {
+    if (&c == cars && abs(side) > 5 && squeal <= 0) {
       fx(7);
-      impact = .75;
+      squeal = .75f;
     }
   }
   void pilot(Auto &c, int j) {
@@ -231,12 +260,28 @@ struct Race : Run {
   void tick(Input k) {
     spin += dt * .78f;
     if (screen == Home) {
+      if (k.step || k.use) {
+        career = !career;
+        fx(38);
+      }
       if (k.a)
         screen = Garage;
       return;
     }
     if (screen == Garage) {
+      if (k.action && records.cash >= 500 && records.engines[model] < 3) {
+        records.cash -= 500;
+        records.engines[model]++;
+        fx(38);
+        save();
+      }
       model = (model + 4 + k.step) % 4;
+      if (k.grip && !lastKit) {
+        records.kits[model] = (records.kits[model] + 1) % 3;
+        save();
+        fx(38);
+      }
+      lastKit = k.grip;
       if (k.x)
         records.paint[model] = (records.paint[model] + 1) % 6;
       if (k.use)
@@ -246,15 +291,29 @@ struct Race : Run {
         save();
       }
       configure();
-      if (k.a)
+      if (k.a) {
         screen = Tracks;
+        if (career) {
+          eventId = 0;
+          while (eventId < 7 && (records.events >> eventId & 1))
+            ++eventId;
+          track = eventId % 3;
+          build();
+        }
+      }
       if (k.b)
         screen = Home;
       return;
     }
     if (screen == Tracks) {
       if (k.step) {
-        track = (track + 3 + k.step) % 3;
+        if (career) {
+          int next = clamp(eventId + k.step, 0, 7);
+          if (!next || (records.events >> (next - 1) & 1))
+            eventId = next;
+          track = eventId % 3;
+        } else
+          track = (track + 3 + k.step) % 3;
         build();
       }
       if (k.a)
@@ -270,16 +329,30 @@ struct Race : Run {
         start();
       return;
     }
-    if (k.use) {
+    bool manual = records.setup[5] == 1;
+    if (k.action)
+      viewMode = (viewMode + 1) % 3;
+    look += (k.rx * 1.65f - look) * .15f;
+    rear = k.grip;
+    if (k.use && !manual) {
       screen = Garage;
       return;
     }
     impact -= dt;
+    squeal -= dt;
     time += dt;
     if (time < 0)
       return;
     Auto &me = cars[0];
-    if (k.x) {
+    if (manual && !me.shift && (k.use || k.x)) {
+      int shift = clamp(me.gear + (k.use ? 1 : -1), 1, 6);
+      if (shift != me.gear) {
+        me.gear = shift;
+        me.shift = .13f;
+        fx(38);
+      }
+    }
+    if (k.duck || (k.x && !manual)) {
       drift = 0;
       me.p = edge(me.segment, 0);
       me.v = {};
@@ -290,7 +363,20 @@ struct Race : Run {
       chaseDistance = 6.6f;
       camera = me.yaw = atan2(-normal[me.segment].z, normal[me.segment].x);
     }
-    boost = max(0.f, boost - dt);
+    drafting = false;
+    for (int j = 1; j < 4; j++) {
+      Point diff = cars[j].p - me.p, f = forward(me.yaw);
+      float ahead = dot(diff, f);
+      if (me.speed > 12 && ahead > 4 && ahead < 18 &&
+          abs(dot(diff, {f.z, 0, -f.x})) < 1.7 &&
+          dot(f, forward(cars[j].yaw)) > .8)
+        drafting = true;
+    }
+    burning = k.jumpHeld && boost > 0 && max(-k.ly, k.rt) > .2;
+    boost = clamp(boost + dt * (burning    ? -1.f
+                                : drafting ? .48f
+                                           : 0.f),
+                  0.f, 3.f);
     for (int i = 0; i < 12; i++) {
       cooldown[i] = max(0.f, cooldown[i] - dt);
       if (cooldown[i] > 0 || len(me.p - item(i)) > 1.7f)
@@ -310,6 +396,18 @@ struct Race : Run {
     }
     drive(me, max(-k.ly, k.rt), max(k.ly, k.lt), k.lx, k.hand);
     float slip = abs(dot(me.v, forward(me.yaw + 1.570796f)));
+    if (slip > 3 && me.speed > 8) {
+      for (float s : {-1.f, 1.f}) {
+        Point q = me.p + forward(me.yaw + 1.570796f) * (s * .82f) -
+                  forward(me.yaw) * 1.4f;
+        Point a = q - me.v * (dt * 1.15f);
+        a.y = elevation(a) + .042f;
+        q.y = elevation(q) + .042f;
+        rubber.push_back({a, q});
+      }
+      if (rubber.size() > 280)
+        rubber.erase(rubber.begin(), rubber.begin() + 2);
+    }
     if (me.speed > 10 && slip > 3 && impact <= 0)
       drift += int(slip);
     else if (drift) {
@@ -352,7 +450,7 @@ struct Race : Run {
     rank = 1;
     for (int i = 1; i < 4; i++) {
       auto &c = cars[i];
-      c.done |= c.progress >= 2 * N;
+      c.done |= c.progress >= laps() * N;
       if (c.done || c.progress > me.progress)
         rank++;
     }
@@ -360,12 +458,18 @@ struct Race : Run {
     chaseDistance += (6.6f + abs(me.speed) * .023f - chaseDistance) * .07f;
     Point behind = me.p - forward(camera) * chaseDistance;
     chaseHeight += (elevation(behind) + 2.8f - chaseHeight) * .14f;
-    if (me.progress >= 2 * N || me.damage >= 100) {
+    if (me.progress >= laps() * N || me.damage >= 100) {
       screen = Results;
       if (me.damage < 100) {
         int t = int(time * 100);
         auto &pb = records.times[track];
-        if (!pb || t < pb)
+        if (career && rank <= requiredRank() && banked >= driftGoal()) {
+          purse = (records.events >> eventId & 1) ? 150 : 500 + 100 * eventId;
+          records.events |= 1 << eventId;
+          records.cash = min(1000000, records.cash + purse);
+          save();
+        }
+        if (laps() == 2 && (!pb || t < pb))
           pb = t;
         markComplete(5);
       }
@@ -452,7 +556,20 @@ struct Race : Run {
               c.brake ? white : 0xff987a);
     }
     w.block({0, .51, -L - .028f}, .22, .12, .02, -1, white);
-    if (c.id == 0 || c.id == 1) {
+    if (c.id == model && records.kits[model]) {
+      auto tint = records.kits[model] == 1 ? cyan : 0xff379d;
+      for (float s : {-1.f, 1.f}) {
+        w.block({s, .19, 0}, .07, .09, 1.2, -1, tint);
+        w.block({s * .42f, .32f, -L - .08f}, .26, .06, .05, -1, tint);
+      }
+    }
+    if (burning && !showroom && c.id == model)
+      for (float s : {-1.f, 1.f}) {
+        w.orb({s * .68f, .32f, -L - .39f}, .108, .085,
+              .36 + .13 * sin(elapsed * 60), cyan);
+        w.orb({s * .68f, .32f, -L - .22f}, .116, .097, .19, white);
+      }
+    if (c.id == 0 || c.id == 1 || records.kits[c.id] == 2) {
       for (float s : {-1.f, 1.f})
         w.block({s * .66f, .8, -L + .16f}, .05, .32, .07, World::Mesh, ink);
       w.block({0, 1.12, -L + .16f}, 1.04, .075, .13, World::Enamel, paint);
@@ -494,10 +611,15 @@ struct Race : Run {
   void road() {
     auto &w = world;
     auto &c = cars[0];
-    Point f = forward(camera);
-    Point eye = c.p - f * chaseDistance;
+    float angleView = camera + (rear ? 3.14159265f : look);
+    Point f = forward(angleView);
+    float distance = chaseDistance + (viewMode == 1           ? 3.f
+                                      : viewMode == 2         ? -3.f
+                                      : records.setup[5] == 2 ? 2.f
+                                                              : 0.f);
+    Point eye = c.p - f * distance;
     eye.y = max(elevation(eye) + 2.1f, chaseHeight);
-    w.begin(eye, camera, atan2(eye.y - c.body - 1.46f, chaseDistance),
+    w.begin(eye, angleView, atan2(eye.y - c.body - 1.46f, distance),
             track == 2 ? 0x0d0428 : 0x3766ac,
             track == 2   ? 0x562465
             : track == 1 ? 0xd8ecd9
@@ -560,6 +682,22 @@ struct Race : Run {
         }
       }
     }
+    for (auto &m : rubber) {
+      Point diff = m.end - m.start;
+      Point side = Point{diff.z, 0, -diff.x} * (.11f / max(.001f, len(diff)));
+      w.quad(m.start + side, m.start - side, m.end - side, m.end + side, -1,
+             0x171b26);
+    }
+    if (drift)
+      for (int i = 0; i < 18; i++) {
+        float a = fmod(elapsed * 1.8f + i * .37f, 1.f);
+        Point q = c.p - c.v * (.28f * a) - forward(c.yaw) * 1.5f +
+                  forward(c.yaw + 1.57f) * (i % 2 ? .9f : -.9f);
+        q.y += .2f + a * .85f;
+        w.opacity = .25f * (1 - a);
+        w.orb(q, .17 + a * .38, .18 + a * .32, .23 + a * .35, 0xccdbed);
+      }
+    w.opacity = 1;
     for (int i = 0; i < 12; i++)
       if (cooldown[i] <= 0) {
         auto q = item(i);
@@ -588,10 +726,25 @@ struct Race : Run {
     for (int j = 0; j < 7; j++)
       line(169 + j * 5, 31, 142 + j * 5, 87, j % 2 ? cyan : 0xe855ff);
     turbo(names[track], 320, 36, 1.55, cyan);
-    if (boost > 0)
-      turbo("N2O  //  " + num(ceil(boost)), 320, 278, 2.4, cyan);
+    box(256, 325, 128, 9, ink);
+    for (int j = 0; j < 12; ++j)
+      box(260 + j * 10, 327, 8, 5,
+          j < boost * 4 ? (burning ? gold : cyan) : 0x354565);
+    label(drafting  ? "SLIPSTREAM"
+          : burning ? "NITRO"
+                    : "A  NITRO",
+          320, 338, 1.3, cyan);
+    if (burning)
+      for (int j = 0; j < 26; j++) {
+        float a = j * 2.4f, t = fmod(time * 3 + j * .71f, 1.f);
+        line(320 + cos(a) * (215 + 120 * t), 180 + sin(a) * (112 + 74 * t),
+             320 + cos(a) * (246 + 120 * t), 180 + sin(a) * (134 + 74 * t),
+             j % 3 ? cyan : white);
+      }
     label("POS  " + num(rank) + " / 4", 85, 41, 1.9, gold);
-    label("LAP " + num(clamp(1 + c.progress / N, 1, 2)) + " / 2", 85, 66);
+    label("LAP " + num(clamp(1 + c.progress / N, 1, laps())) + " / " +
+              num(laps()),
+          85, 66);
     box(480, 31, 146, 39, ink, 210);
     label(num(max(0, int(time))) + "." + num(int(max(0.f, time) * 10) % 10) +
               " SEC",
@@ -612,6 +765,8 @@ struct Race : Run {
 
     box(453, 285, 133, 6, ink);
     box(453, 285, c.rpm / 8000 * 133, 6, c.rpm > 7000 ? 0xff3344 : cyan);
+    if (records.setup[5] == 1)
+      label("X DOWN   Y UP", 531, 213, 1.3, gold);
     label("G" + num(c.gear) + "   " + num(c.rpm) + " RPM", 520, 235, 1.3, gold);
     label("DAMAGE " + num(c.damage) + " %", 520, 304, 1.3, gold);
     if (time < 0)
@@ -664,7 +819,13 @@ struct Race : Run {
     if (screen == Tracks) {
       box(434, 84, 192, 174, ink, 223);
       map(527, 171, .53);
-      if (records.times[track])
+      if (career) {
+        turbo(num(eventId + 1) + " / 8   " + events[eventId], 205, 185, 1.9,
+              gold);
+        label(num(laps()) + " LAP   TOP " + num(requiredRank()) + "   DRIFT " +
+                  num(driftGoal()),
+              205, 213, 1.5, white);
+      } else if (records.times[track])
         label("BEST " + num(records.times[track] / 100) + "." +
                   num(records.times[track] % 100) + " S",
               320, 244, 1.5, gold);
@@ -677,6 +838,14 @@ struct Race : Run {
                  : records.tune[model] == 2 ? "GRIP"
                                             : "STOCK"),
             320, 244, 1.5, cyan);
+      box(75, 207, 490, 25, ink, 222);
+      label("CREDITS " + num(records.cash) + "    R1 ENGINE 500 CR    STAGE " +
+                num(records.engines[model]) + "/3",
+            320, 214, 1.45, gold);
+      label(string("L1 KIT   ") + (records.kits[model] == 0   ? "STOCK"
+                                   : records.kits[model] == 1 ? "ICE"
+                                                              : "PULSE"),
+            320, 171, 1.35, cyan);
       label(m.type, 169, 307, 1.45);
       for (int j = 0; j < 3; j++) {
         float y = 272 + j * 17;
@@ -689,6 +858,9 @@ struct Race : Run {
             8, cyan);
       }
     } else if (screen == Results) {
+      if (career)
+        turbo(purse ? "EARNED " + num(purse) + " CR" : "TARGET MISSED", 320,
+              213, 2, gold);
       label("DRIFT " + num(banked), 320, 244, 1.7, cyan);
       label(cars[0].damage >= 100 ? "WRECKED"
                                   : "FINISH   /   " + num(rank) + " OF 4    " +
@@ -696,7 +868,9 @@ struct Race : Run {
             320, 274, 2.3, gold);
       label("A  GARAGE     X  RETRY", 320, 306);
     } else {
-      label("STREET SERIES    /    2 LAPS", 320, 273, 2.1);
+      label(career ? "<   CAREER    /   8 EVENTS   >"
+                   : "<   QUICK RACE    /    2 LAPS   >",
+            320, 273, 2.1);
       label("A    SELECT CAR", 320, 306, 1.65, cyan);
     }
   }

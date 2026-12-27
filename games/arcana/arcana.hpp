@@ -18,7 +18,7 @@ struct Arcana : Run {
   float flash = 0, deal = 0;
   string report = "OPEN A PACK TO BEGIN";
   static string title(int n) {
-    static const string majorTextures[] = {
+    static const string majorTitles[] = {
         "FOOL",       "MAGICIAN", "PRIESTESS",  "EMPRESS",  "EMPEROR",
         "HIEROPHANT", "LOVERS",   "CHARIOT",    "STRENGTH", "HERMIT",
         "FORTUNE",    "JUSTICE",  "HANGED MAN", "DEATH",    "TEMPERANCE",
@@ -29,7 +29,7 @@ struct Arcana : Run {
                                   "6",    "7",      "8",     "9",   "10",
                                   "PAGE", "KNIGHT", "QUEEN", "KING"};
     if (n < 22)
-      return majorTextures[n];
+      return majorTitles[n];
     return face[(n - 22) % 14] + " " + suit[(n - 22) / 14];
   }
   static string effect(Card c) {

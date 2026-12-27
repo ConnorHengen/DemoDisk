@@ -8,7 +8,9 @@ struct Point {
   Point operator*(float s) const { return {x * s, y * s, z * s}; }
 };
 struct World {
-  static constexpr int w = 480, h = 270;
+  // Preserve the 480-wide camera units used by the scene modules.
+  static constexpr int w = 640, h = 360;
+  static constexpr float scale = w / 480.f;
   SDL_Texture *screen = nullptr;
   unsigned char *tex = nullptr, *lab = nullptr;
   unsigned char *consoles = nullptr;
@@ -51,7 +53,8 @@ struct World {
     Livery,
     Impact,
     Blood,
-    Pane
+    Pane,
+    Snow
   };
   Color materials[6][128][128];
   void makeMaterials() {
@@ -112,7 +115,7 @@ struct World {
     torch = light;
     fill_n(depths, w * h, 0.f);
     for (int j = 0; j < h; j++)
-      fill_n(pixels + j * w, w, mix(top, horizon, j / 130.f));
+      fill_n(pixels + j * w, w, mix(top, horizon, j / (130.f * scale)));
   }
   void present() {
     SDL_UpdateTexture(screen, nullptr, pixels, w * 4);
@@ -132,7 +135,8 @@ struct World {
                 float shade) {
     auto project = [this](Vertex q) {
       float d = 1 / q.p.z;
-      return Point{240 + focal * q.p.x * d, 135 - focal * q.p.y * d, d};
+      return Point{w * .5f + scale * focal * q.p.x * d,
+                   h * .5f - scale * focal * q.p.y * d, d};
     };
     auto A = project(a), B = project(b), C = project(c);
     int l = max(0, int(min({A.x, B.x, C.x}))),
@@ -170,7 +174,12 @@ struct World {
           } else if (tile >= Enamel) {
             int tx = clamp(int(u * 128), 0, 127),
                 ty = clamp(int(v * 128), 0, 127);
-            if (tile == Pane) {
+            if (tile == Snow) {
+              unsigned seed = (tx * 12347u + ty * 911u) * 2654435761u;
+              float grain = ((seed >> 24) & 255) * .00031f;
+              float ridge = (tx + ty / 20) % 12 < 2 ? .055f : 0;
+              col = mix(tint, 0x526db0, grain + ridge);
+            } else if (tile == Pane) {
               col = 0xa0ebff;
             } else if (tile == Impact || tile == Blood) {
               float radius = hypot(u - .5f, v - .5f);
@@ -206,9 +215,9 @@ struct World {
         depths[ix] = d;
         float power = shade;
         if (torch)
-          power *= .38f + 1.25f * max(0.f, 1 - ((i - 240) * (i - 240) +
-                                                (j - 135) * (j - 135)) /
-                                                   25000.f);
+          power *= .38f + 1.25f * max(0.f, 1 - ((i - w / 2) * (i - w / 2) +
+                                                (j - h / 2) * (j - h / 2)) /
+                                                   (25000.f * scale * scale));
         Color lit = mix(mix(0, col, power), fog, z / farZ);
         pixels[ix] = opacity < 1 ? mix(pixels[ix], lit, opacity) : lit;
       }

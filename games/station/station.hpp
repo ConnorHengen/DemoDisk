@@ -30,7 +30,16 @@ struct Station : Run {
   Point crates[8] = {{-2, 0, 4},   {6, 0, 8},  {-3, 4, 16},  {3, 0, -5},
                      {-6, 0, -22}, {4, 0, 24}, {-6, 0, -50}, {0, 0, -72}};
   bool taken[8] = {}, rescued = false;
-  bool outage = false;
+  bool outage = false, bypass = false, intel = false;
+  float equip = 0, messageTime = 0;
+  string message;
+  void status(string s) {
+    message = s;
+    messageTime = 3;
+    fx(35);
+  }
+  static constexpr Point plate{-3.4f, 0, 5.3f};
+
   float alarm = 0;
   Point scientist{0, 0, -34};
   struct Guard {
@@ -40,7 +49,8 @@ struct Station : Run {
     bool rifleman = false;
     float gait = 0;
     Point target{};
-    float search = 0;
+    float search = 0, stagger = 0, windup = 0;
+    int rounds = 3;
   };
   Guard guards[11] = {{{0, 0, 11}},
                       {{5, 4, 17}},
@@ -277,6 +287,14 @@ struct Station : Run {
                                            : 60);
          d += .055f) {
       Point q = eye() + dir * d;
+      for (auto &c : cargo)
+        if (inside(c, q)) {
+          c.velocity = dir * (weapon == 3 ? .38f : weapon == 1 ? .32f : .16f);
+          c.velocity.y += .08f;
+          burst(q, dir, false);
+          fx(35);
+          return;
+        }
       for (auto &prop : props)
         if (!prop.broken && touch(prop, q, 0)) {
           if (prop.last == shot)
@@ -302,6 +320,9 @@ struct Station : Run {
         if (g.hp > 0 && hypot(q.x - g.pos.x, q.z - g.pos.z) < .49 &&
             q.y >= g.pos.y && q.y < g.pos.y + 1.9) {
           bool organic = g.rifleman || g.pos.z < 0;
+          g.stagger = weapon == 1 ? .42f : .16f;
+          g.windup = 0;
+          g.timer = .42f;
           g.hp -= weapon == 3 ? 5
                   : weapon == 1
                       ? 1
@@ -322,6 +343,7 @@ struct Station : Run {
         }
     }
   }
+  float motionError = 0;
   void fire() {
     if (weapon != 3) {
       if (!ammo)
@@ -340,11 +362,14 @@ struct Station : Run {
         g.search = 4;
       }
     shot++;
-    ray(yaw, pitch);
+    float spread =
+        aim || weapon == 3 ? 0 : clamp(motionError * .16f, 0.f, .04f);
+    ray(yaw + spread * sin(shot * 3.81f), pitch + spread * cos(shot * 1.27f));
     if (weapon == 1)
       for (int j = 0; j < 7; j++)
         ray(yaw + .068f * sin(j * 2.f), pitch + .068f * cos(j * 2.f));
   }
+#include "cargo.hpp"
   void tick(Input k) {
     alarm = max(0.f, alarm - .01667f);
     if (hp <= 0) {
@@ -381,9 +406,12 @@ struct Station : Run {
     flash -= .01667;
     impact -= .01667;
     dialogue -= .01667;
-    if (k.action) {
+    messageTime -= .01667f;
+    equip = max(0.f, equip - .01667f);
+    if (k.action || k.weaponSlot) {
+      equip = .35f;
       mag[weapon] = ammo;
-      weapon = (weapon + 1) % 4;
+      weapon = k.weaponSlot ? k.weaponSlot - 1 : (weapon + 1) % 4;
       ammo = mag[weapon];
       reload = flash = 0;
       fx(35);
@@ -410,6 +438,39 @@ struct Station : Run {
       lamp = !lamp;
       fx(35);
     }
+    moveCargo(k);
+    if (!bypass) {
+      for (auto &c : cargo)
+        if (hypot(c.pos.x - plate.x, c.pos.z - plate.z) < .96f &&
+            c.pos.y < .52f && carried < 0) {
+          bypass = power = true;
+          outage = false;
+          status("BALLAST LOCKED   /   AUXILIARY POWER");
+          break;
+        }
+    }
+    if (k.use && hypot(p.x + 2.8f, p.z - 7) < 1.75 && p.y < 1.5 &&
+        !props[0].broken) {
+      intel = true;
+      k.use = false;
+      status("LOG 07   /   WEIGH DOWN THE AMBER PAD");
+    }
+    if (k.use && hypot(p.x, p.z + 72) < 2 && p.y < 1) {
+      k.use = false;
+      reserve[1] = max(12, reserve[1]);
+      alarm = 0;
+      status("SECURITY OVERRIDE   /   BORE RESTOCKED");
+    }
+
+    if (k.grip && cool <= 0 && carried < 0) {
+      int prev = weapon;
+      weapon = 3;
+      reload = 0;
+      fire();
+      weapon = prev;
+      cool = .54f;
+      k.fire = false;
+    }
     if (k.use) {
       int i = nearDoor();
       fx(i >= 0 ? 32 : 35);
@@ -428,7 +489,7 @@ struct Station : Run {
     lift += clamp(goal - lift, -.045f, .045f);
     if (ride)
       p.y = lift;
-    if (k.a && abs(p.y - floorAt(p)) < .02)
+    if (k.a && abs(p.y - footing(p)) < .02)
       vy = .165;
     bool low = k.duck || (crouch > .05 && blocked(p + Point{0, 1.72, 0}, .26));
     crouch += clamp(float(low) - crouch, -.1f, .1f);
@@ -443,6 +504,7 @@ struct Station : Run {
                                     : running ? .145f
                                     : aim     ? .044f
                                               : .088f);
+    motionError = hypot(delta.x, delta.z);
     float recover = min(kick, .003f);
     pitch += recover;
     kick -= recover;
@@ -450,21 +512,28 @@ struct Station : Run {
       Point q = p + step;
       if (abs(q.x) > 18 || q.z < -75.6 || q.z > 40 || floorAt(q) > p.y + .12)
         continue;
-      if (!blocked(q + Point{0, .23, 0}, .26) &&
+      if (!cargoAt(q) && !blocked(q + Point{0, .23, 0}, .26) &&
           !blocked(q + Point{0, 1.72f - crouch * .56f, 0}, .26))
         p = q;
     }
     vy -= .011f;
     if (vy > 0 && blocked(p + Point{0, 1.74f - crouch * .56f + vy, 0}, .25))
       vy = 0;
-    float f = floorAt(p);
+    float f = footing(p);
     p.y += vy;
     if (p.y <= f) {
+      if (vy < -.28) {
+        hp -= int((-vy - .28f) * 160);
+        hurt = .24;
+        fx(27);
+      }
       p.y = f;
       vy = 0;
     }
     cool -= .01667f;
     hurt -= .01667f;
+    if (reload > 0 && k.fire && ammo > 0)
+      reload = 0;
     if (k.b && ammo < cap[weapon] && reserve[weapon] > 0 && reload <= 0) {
       reload = weapon == 1 ? 1.55f : 1;
       fx(31);
@@ -497,6 +566,14 @@ struct Station : Run {
         Point v = p - g.pos;
         float d = hypot(v.x, v.z);
         g.timer -= .01667;
+        if (g.stagger > 0) {
+          g.stagger -= .01667;
+          continue;
+        }
+        if (running && d < 9) {
+          g.search = 2;
+          g.target = p;
+        }
         g.search = max(0.f, g.search - .01667f);
         if (abs(v.y) > 1.7)
           continue;
@@ -511,13 +588,14 @@ struct Station : Run {
           g.search = 3;
         }
         if (!clear) {
+          g.windup = 0;
           if (g.search > 0) {
             Point delta = g.target - g.pos;
             float len = hypot(delta.x, delta.z);
             if (len > .6) {
               Point q = g.pos + delta * (.021f / len);
               q.y = g.pos.y;
-              if (!blocked(q + Point{0, .15, 0}, .3) &&
+              if (!cargoAt(q) && !blocked(q + Point{0, .15, 0}, .3) &&
                   abs(floorAt(q) - q.y) < .1) {
                 g.pos = q;
                 g.gait += .1f;
@@ -527,15 +605,25 @@ struct Station : Run {
           continue;
         }
         if (d > (g.rifleman ? 9 : 2)) {
+          g.windup = 0;
           Point q = g.pos + v * (.023f / d);
           q.y = g.pos.y;
-          if (!blocked(q + Point{0, .15, 0}, .3) &&
+          if (!cargoAt(q) && !blocked(q + Point{0, .15, 0}, .3) &&
               abs(floorAt(q) - q.y) < .1) {
             g.pos = q;
             g.gait += .11f;
           }
-        } else if (g.timer <= 0) {
+        } else if (g.timer <= (g.rifleman ? .52f : .28f)) {
+          g.windup += .01667f;
+          if (g.timer > 0 || g.windup < (g.rifleman ? .52f : .28f))
+            continue;
+          g.windup = 0;
           g.timer = g.rifleman ? 1.65f : 1.2f;
+          if (g.rifleman && !--g.rounds) {
+            g.rounds = 3;
+            g.timer = 3.2f;
+          }
+          bearing = atan2(-v.x, -v.z);
           fx(g.rifleman ? 25 : g.pos.z < 0 ? 34 : 27);
           hurt = .24;
           hp -= g.rifleman ? 9 : 12;
@@ -551,7 +639,26 @@ struct Station : Run {
             : outage ? 8
                      : 20,
             lamp);
-    w.focal = 240 + 120 * zoom;
+    w.block(plate, 1, .055, 1, 19);
+    for (float s : {-1.f, 1.f}) {
+      w.block(plate + Point{s * .94f, .056, 0}, .04, .03, 1, -1,
+              bypass ? cyan : gold);
+      w.block(plate + Point{0, .056, s * .94f}, 1, .03, .04, -1,
+              bypass ? cyan : gold);
+    }
+    w.focal = (records.setup[1] == 1   ? 201
+               : records.setup[1] == 2 ? 313
+                                       : 240) +
+              120 * zoom;
+    for (auto &c : cargo) {
+      Point q = c.pos - Point{0, .4, 0};
+      w.block(q, .4, .8, .4, 19);
+      for (float s : {.08f, .62f})
+        w.block(q + Point{0, s, 0}, .408, .075, .408, -1, 0xffab39);
+    }
+    for (auto &g : guards)
+      if (g.hp > 0 && g.windup > 0)
+        w.orb(g.pos + Point{0, 1.97, 0}, .09, .09, .09, 0xff3923);
     for (int i = -5; i < 5; i++)
       for (int j = -19; j < 10; j++) {
         float x = i * 4, z = j * 4;
@@ -632,7 +739,8 @@ struct Station : Run {
           w.pose(g.pos, atan2(p.x - g.pos.x, p.z - g.pos.z));
           crew[1].paint(g.gait, true);
           w.block({.17, 1.31, .59}, .085, .14, .46, -1, 0x141826);
-          if (g.timer > 1.54)
+          if ((g.timer > 1.54 && g.timer <= 1.65 && g.rounds != 3) ||
+              g.timer > 3.1)
             w.orb({.17, 1.38, 1.1}, .12, .15, .12, gold);
           w.pose({}, 0);
           continue;
@@ -710,7 +818,7 @@ struct Station : Run {
     w.sn = w.sp = 0;
     w.focal = 225;
     float x = .24f - .085f * zoom,
-          y = (-.29f + .014f * zoom) - (reload > 0 ? .16f : 0);
+          y = (-.29f + .014f * zoom) - (reload > 0 ? .16f : equip * .45f);
     float swing =
         weapon == 3 ? sin(clamp(cool / .44f, 0.f, 1.f) * 3.14159f) : 0;
     w.pose({x - .11f * swing, y + .15f * max(0.f, flash), .66f + .13f * swing},
@@ -718,6 +826,16 @@ struct Station : Run {
     weapons[weapon].paint(0, false);
     w.pose({}, 0);
     w.present();
+    if (carried >= 0)
+      label("R2 THROW   /   Y DROP", 320, 220, 1.4, gold);
+    else if (pickable() >= 0)
+      label("Y LIFT CARGO", 320, 220, 1.4, gold);
+    if (hurt > 0) {
+      float a = bearing - yaw;
+      for (int j = -9; j <= 9; j++)
+        oval(320 + 75 * sin(a + .018f * j), 180 - 75 * cos(a + .018f * j), 2, 2,
+             0xff3b20);
+    }
     if (stamina < 99)
       box(12, 272, stamina, 3, exhausted ? 0xff5240 : cyan);
     if (crouch > .5)
@@ -741,8 +859,8 @@ struct Station : Run {
     if (hurt > 0)
       box(0, 0, 640, 360, 0xff2010, 65);
     for (int i : {-1, 1}) {
-      box(320 + i * 7, 179, 4, 2, white);
-      box(319, 180 + i * 7, 2, 4, white);
+      box(320 + i * (aim ? 4 : 7 + kick * 120), 179, 4, 2, white);
+      box(319, 180 + i * (aim ? 4 : 7 + kick * 120), 2, 4, white);
     }
     string hint = nearDoor() >= 0 ? "Y   DOOR"
                   : panel()       ? "Y   RESTORE POWER"
@@ -761,6 +879,21 @@ struct Station : Run {
       hint = taken[7] ? "ARMORY / RETURN NORTH" : "SECURITY / AMMO CACHE";
     if (p.z >= 0 && !power && elapsed < 7)
       hint = "SOUTH LAB   /   POWER ABOVE";
+    if (hypot(p.x + 2.8f, p.z - 7) < 1.75 && p.y < 1.5 && !props[0].broken)
+      hint = "Y   READ MAINTENANCE LOG";
+    if (!power && hypot(p.x - plate.x, p.z - plate.z) < 1.9f)
+      hint = "BALLAST   /   PLACE CASE";
+    if (p.z < -70 && abs(p.x) < 2)
+      hint = "Y   SECURITY OVERRIDE";
+    if (messageTime > 0) {
+      box(108, 85, 424, 25, ink, 218);
+      label(message, 320, 91, 1.4, cyan);
+    }
+    if (equip > 0)
+      for (int i = 0; i < 4; i++) {
+        box(211 + 56 * i, 22, 51, 38, i == weapon ? gold : ink, 206);
+        icon(8 + i, 236 + 56 * i, 41, 36);
+      }
     box(8, 278, 122, 49, ink, 220);
     box(12, 318, hp, 4, cyan);
     label("VITAL " + num(hp), 68, 293, 1.4, cyan);

@@ -1,7 +1,11 @@
 // Included in Arcana so draft and constructed play use the same card
 // definitions.
 enum Table { Closed, Editor, Match, Summary } table = Closed;
+int opponent = 0;
+const char *houses[5] = {"EMBER", "TIDE", "THORN", "IRON", "ECLIPSE"};
+string logbook[4];
 int book = 0, cursor = 0, turn = 0, timer = 0, focus = 0;
+bool cycling = false;
 bool inspectDeck = false;
 bool attacking = false, spent = false, retreated = false;
 string notice;
@@ -22,6 +26,7 @@ struct Team {
   }
 };
 Team human, rival;
+#include "pointer.hpp"
 int *list() { return records.lists[book]; }
 int quantity(int id) {
   return min(2, max(records.owned[id], records.cards[id] ? 1 : 0));
@@ -73,11 +78,15 @@ void dealTeam(Team &side, bool player) {
       for (int j = 0; j < list()[i]; j++)
         side.draw.push_back(i);
   } else {
-    int lead = rng() % 22;
+    int lead = opponent * 4;
     for (int i = 0; i < 8; i++)
       side.draw.push_back((lead + i) % 22);
     for (int i = 0; i < 12; i++)
-      side.draw.push_back(22 + (lead + i * 3) % 56);
+      side.draw.push_back(22 +
+                          14 * (opponent == 4 ? i % 4
+                                : i < 8       ? opponent
+                                              : (opponent + 1) % 4) +
+                          (i + opponent) % 14);
   }
   shuffle(side.draw.begin(), side.draw.end(), rng);
   auto it =
@@ -88,6 +97,10 @@ void dealTeam(Team &side, bool player) {
     side.take();
 }
 void beginMatch() {
+  for (auto &msg : logbook)
+    msg.clear();
+  dragging = -1;
+  reviewLog = wardCast = false;
   dealTeam(human, true);
   dealTeam(rival, false);
   table = Match;
@@ -139,96 +152,108 @@ bool knockout(Team &side, Team &enemy) {
 void hit(Team &side, Team &enemy) {
   auto &u = side.field.front();
   auto &v = enemy.field.front();
-  int damage = u.force() + ((u.id + 1) % 4 == v.id % 4 ? 5 : 0);
-  // Each familiar has a signature attack rider.
-  switch (u.id) {
-  case 0:
-    if (side.grip.empty())
-      side.take();
-    break;
-  case 1:
-    damage += side.grip.size() / 2;
-    break;
-  case 2:
-    u.ward += u.charge;
-    break;
-  case 3:
-    for (auto &ally : side.field)
-      ally.hp = min(Unit(ally.id).hp, ally.hp + 2);
-    break;
-  case 4:
-    damage += side.field.size();
-    break;
-  case 5:
-    if (side.field.size() > 1)
-      side.field[1].charge++;
-    break;
-  case 6:
-    if (side.field.size() > 1)
-      u.hp = min(Unit(u.id).hp, u.hp + 4);
-    break;
-  case 7:
-    if (!side.points)
-      damage += 4;
-    break;
-  case 8:
-    if (u.hp < 20)
-      damage += 8;
-    break;
-  case 9:
-    if (side.field.size() == 1)
-      u.ward += 6;
-    break;
-  case 10:
-    damage += rng() % 8;
-    break;
-  case 11:
-    damage += min(v.ward, 10);
-    break;
-  case 12:
-    if (u.hp > 6) {
-      u.hp -= 5;
-      damage += 9;
+  if (&side == &human && wardCast) {
+    u.ward = min(30, u.ward + 9);
+    u.charge--;
+    v.hp -= 6;
+    notice = "AEGIS   6 PIERCE   +9 WARD";
+    fx(36);
+  } else {
+    int damage = u.force() + ((u.id + 1) % 4 == v.id % 4 ? 5 : 0);
+    // Each familiar has a signature attack rider.
+    switch (u.id) {
+    case 0:
+      if (side.grip.empty())
+        side.take();
+      break;
+    case 1:
+      damage += side.grip.size() / 2;
+      break;
+    case 2:
+      u.ward += u.charge;
+      break;
+    case 3:
+      for (auto &ally : side.field)
+        ally.hp = min(Unit(ally.id).hp, ally.hp + 2);
+      break;
+    case 4:
+      damage += side.field.size();
+      break;
+    case 5:
+      if (side.field.size() > 1)
+        side.field[1].charge++;
+      break;
+    case 6:
+      if (side.field.size() > 1)
+        u.hp = min(Unit(u.id).hp, u.hp + 4);
+      break;
+    case 7:
+      if (!side.points)
+        damage += 4;
+      break;
+    case 8:
+      if (u.hp < 20)
+        damage += 8;
+      break;
+    case 9:
+      if (side.field.size() == 1)
+        u.ward += 6;
+      break;
+    case 10:
+      damage += rng() % 8;
+      break;
+    case 11:
+      damage += min(v.ward, 10);
+      break;
+    case 12:
+      if (u.hp > 6) {
+        u.hp -= 5;
+        damage += 9;
+      }
+      break;
+    case 13:
+      if (v.hp <= 18)
+        damage += 12;
+      break;
+    case 14:
+      u.hp = min(Unit(u.id).hp, u.hp + 3);
+      break;
+    case 15:
+      if (v.charge > 1)
+        v.charge--;
+      break;
+    case 16:
+      v.ward = 0;
+      break;
+    case 17:
+      u.ward += 4;
+      break;
+    case 18:
+      damage += min(6, v.charge * 2);
+      break;
+    case 19:
+      if (turn % 2 == 0)
+        damage += 6;
+      break;
+    case 20:
+      damage += enemy.points * 4;
+      break;
+    case 21:
+      if (side.draw.empty())
+        damage += 12;
+      break;
     }
-    break;
-  case 13:
-    if (v.hp <= 18)
-      damage += 12;
-    break;
-  case 14:
-    u.hp = min(Unit(u.id).hp, u.hp + 3);
-    break;
-  case 15:
-    if (v.charge > 1)
-      v.charge--;
-    break;
-  case 16:
-    v.ward = 0;
-    break;
-  case 17:
-    u.ward += 4;
-    break;
-  case 18:
-    damage += min(6, v.charge * 2);
-    break;
-  case 19:
-    if (turn % 2 == 0)
-      damage += 6;
-    break;
-  case 20:
-    damage += enemy.points * 4;
-    break;
-  case 21:
-    if (side.draw.empty())
-      damage += 12;
-    break;
+    int soak = min(damage, v.ward);
+    v.ward -= soak;
+    v.hp -= damage - soak;
+    notice = title(u.id) + "   /   " + num(damage - soak) + " DAMAGE";
+    fx(37);
   }
-  int soak = min(damage, v.ward);
-  v.ward -= soak;
-  v.hp -= damage - soak;
-  notice = title(u.id) + "   /   " + num(damage - soak) + " DAMAGE";
-  fx(37);
+  for (int i = 3; i > 0; i--)
+    logbook[i] = logbook[i - 1];
+  logbook[0] = string(&side == &human ? "YOU   " : "CPU   ") + notice;
 }
+bool wardCast = false, reviewLog = false;
 void constructed(Input k) {
   if (table == Summary) {
     if (k.a || k.b) {
@@ -239,6 +264,9 @@ void constructed(Input k) {
     return;
   }
   if (table == Editor) {
+    if (k.fire && !cycling)
+      opponent = (opponent + 1) % 5;
+    cycling = k.fire;
     inspectDeck = k.grip;
     if (inspectDeck)
       return;
@@ -281,6 +309,7 @@ void constructed(Input k) {
     return;
   }
   if (timer) {
+    dragging = -1;
     if (--timer)
       return;
     if (attacking) {
@@ -314,17 +343,27 @@ void constructed(Input k) {
     }
     return;
   }
+  reviewLog = k.grip;
+  if (reviewLog)
+    return;
+  wardCast = k.aim;
   int size = int(human.grip.size());
   if (k.step && size)
     cursor = (cursor + size + k.step) % size;
   if (k.action)
     focus = (focus + 1) % human.field.size();
+  if (k.use && spent)
+    notice = "ONE ENERGY PER TURN";
   if (k.use && !spent) {
     human.field[focus].charge++;
     spent = true;
     fx(36);
     notice = "ENERGY ATTACHED";
   }
+  if (k.b)
+    notice = !focus      ? "CHOOSE A RESERVE"
+             : retreated ? "ALREADY RETREATED"
+                         : "NEED ONE ENERGY";
   if (k.b && focus && !retreated && human.field[0].charge) {
     human.field[0].charge--;
     swap(human.field[0], human.field[focus]);
@@ -333,8 +372,15 @@ void constructed(Input k) {
     notice = "RETREATED";
   }
   if (k.a && size) {
+    dragging = -1;
     int n = human.grip[cursor];
-    if (n < 22) {
+    if (n < 22 && human.field[focus].id == n) {
+      auto &u = human.field[focus];
+      u.hp = min(Unit(n).hp, u.hp + 15);
+      u.charge++;
+      u.ward += 5;
+      fx(49);
+    } else if (n < 22) {
       if (human.field.size() >= 4) {
         notice = "RESERVES FULL";
         return;
@@ -350,6 +396,7 @@ void constructed(Input k) {
       return;
   }
   if (k.x) {
+    dragging = -1;
     attacking = true;
     timer = 38;
     if (human.field.front().charge)
@@ -398,6 +445,7 @@ void displayTable() {
     turbo("GRIMOIRE 0" + num(book + 1) + "    /    " + num(countCards()) +
               " OF 20",
           320, 37, 2, gold);
+    label(string("R2  CPU   ") + houses[opponent], 540, 57, 1.18, cyan);
     int start = (cursor / 12) * 12;
     for (int i = start; i < min(start + 12, 78); i++) {
       float x = 58 + (i - start) % 6 * 74, y = 74 + (i - start) / 6 * 89;
@@ -431,7 +479,17 @@ void displayTable() {
     label(string(j ? "RIVAL   " : "YOU   ") + num(s.points) + " / 3    " +
               title(u.id),
           x, 36, 1.5, gold);
-    creature(u.id, j, x, 180, 121, timer > 0 && attacking != bool(j));
+    bool casting = timer > 0 && attacking != bool(j);
+    creature(u.id, j, x, 180, 121, casting);
+    box(x - 68, 174, 136, 5, 0x541931);
+    box(x - 68, 174, 136.f * min(Unit(u.id).hp, max(0, u.hp)) / Unit(u.id).hp,
+        5, j ? 0xff7353 : cyan);
+    if (casting)
+      for (int k = 0; k < 10; k++) {
+        float f = clamp((38 - timer - k) / 26.f, 0.f, 1.f);
+        oval(x + (j ? -310 : 310) * f, 132 - 47 * sin(f * 3.14159f) + k,
+             6 - k * .45, 4, j ? gold : cyan);
+      }
     label("HP " + num(max(0, u.hp)) + "   WARD " + num(u.ward) + "   ENERGY " +
               num(u.charge),
           x, 183, 1.23, !j && !focus ? cyan : white);
@@ -442,8 +500,27 @@ void displayTable() {
       creature(s.field[i].id, j, pos, base, 36);
     }
   }
+  if (dragging >= 0 && dragging < int(human.grip.size())) {
+    int id = human.grip[dragging];
+    box(pointerX - 28, pointerY - 43, 56, 86, ink, 228);
+    if (id < 22)
+      creature(id, 0, pointerX, pointerY + 28, 61);
+    else
+      show({id, theme, 0}, pointerX, pointerY - 39, .58, true);
+  }
   label("TURN " + num(turn + 1), 320, 60, 1.4);
   label(spent ? "USED" : "ENERGY", 320, 95, 1.3, cyan);
+  if (!timer) {
+    auto &u = human.field.front();
+    auto &v = rival.field.front();
+    int base = u.force() + ((u.id + 1) % 4 == v.id % 4 ? 5 : 0);
+    label(!u.charge  ? "PASS"
+          : wardCast ? "PIERCE 6"
+                     : "BASE " + num(max(0, base - v.ward)),
+          320, 126, 1.15, gold);
+  }
+  label("PILE " + num(human.draw.size()), 320, 156, 1.1);
+  label(wardCast ? "AEGIS 6 +9" : "L2 AEGIS", 320, 174, 1.12, gold);
   label(notice, 320, 202, 1.35, gold);
   int n = human.grip.size();
   for (int i = 0; i < n; i++) {
@@ -457,7 +534,16 @@ void displayTable() {
       show({id, theme, 0}, x, 223, .36, false);
   }
   if (n)
-    label(textFor(human.grip[cursor]), 320, 283, 1.3);
+    label(human.grip[cursor] == human.field[focus].id
+              ? "FUSE   HEAL 15   ENERGY +1   WARD +5"
+              : textFor(human.grip[cursor]),
+          320, 283, 1.3);
   label("A PLAY   R1 TARGET   Y ENERGY   B SWAP   X ATTACK / PASS", 320, 306,
         1.25, cyan);
+  if (reviewLog) {
+    box(68, 72, 504, 198, ink, 243);
+    turbo("LAST STRIKES", 320, 91, 2, gold);
+    for (int i = 0; i < 4; i++)
+      label(logbook[i], 320, 130 + i * 30, 1.6);
+  }
 }

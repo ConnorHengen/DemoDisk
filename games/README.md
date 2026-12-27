@@ -41,9 +41,21 @@ Play Major cards to fill three reserve slots. Use R1 to choose a creature, Trian
 ## Additional controls and events
 
 - White Signal adds sprint (L3 / Left Alt) and crouch (R3 / C).
-- Willow Reins adds horse recall (R1) and camera recentering (L2). Approach hurdles straight at speed.
+- Willow Reins adds horse recall (R1) and camera recentering (L1). Approach hurdles straight at speed.
 - Feudal Ice marks the danger zones before spikes rise in Mayhem.
 - Techno Treefrog can grapple a nearby higher platform with Up + Circle.
-- Y2K RCR shifts automatically. Watch the rev counter for gear changes.
+- Y2K RCR shifts automatically by default. Watch the rev counter for gear changes.
 - Summit Rush charges jumps on hold. Release to launch and let go of L1 before landing a Method.
 - Toki Doki Yokai allows a breaker with R1 during a chain of two or more hits for 25 meter. Triangle toggles practice regions.
+
+### Play guide for the expanded builds
+
+Pause and use left/right for the title's preset and up/down for music volume. Feudal Ice has separate options. The settings and progression belong to the active profile.
+
+- **White Signal** — Select weapons with the D-pad or 1–4. Use Triangle (E) to lift or drop a case, R2 to throw and L1 (G) to strike. Try leaving a case on the marked pressure pad to restore power. Pause to change field of view.
+- **Willow Reins** — Find the postmaster east of the stable, deliver three letters at the gold markers and return for reduced sprint cost. Look for five horseshoes. R2 runs on foot and brakes while mounted. Choose camera distance while paused.
+- **Feudal Ice** — Choose Mayhem for hazards and kingdom spells. Once charged, brake and poke together (L2 + R1 or Space + U). Dragon powers shots, Siege powers checks, Shield resists checks and Frost slows opponents. Stay clear of marked ice. Classic skips these effects.
+- **Techno Treefrog** — Tap Square moving to roll, hold to run or press standing to punch. Use the tongue to retrieve shells. Find three cogs per trail and beat your saved time. Down + Square opens the island.
+- **Y2K RCR** — Select Career with left/right for eight events. In the garage L1 changes kits and R1 buys an engine upgrade for 500 credits. Draft to recharge nitrous and hold Cross to spend it. L1 looks back and R1 changes the camera. In manual mode shift down with Square and up with Triangle. R3 resets.
+- **Summit Rush** — R1 switches riders in the first 55 metres or at results. Aim for the cyan gate for points and boost or take the pink jump. Preload with the stick, release jump, then use the stick to rotate. Release grabs and level out before impact. Balance with small steering corrections on rails.
+- **Toki Doki Yokai** — R1 changes arenas at select. Double tap a direction to dash. Try connecting Cross into Circle and cancelling into Square. L1 throws a close defender. Use practice to inspect collision regions and change dummy behaviour in pause.

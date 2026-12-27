@@ -3,11 +3,12 @@
 #include "world.hpp"
 void pickupSound();
 struct Input {
-  int dx = 0, dy = 0;
+  int dx = 0, dy = 0, weaponSlot = 0;
   bool a = false, b = false, x = false;
   int step = 0;
   float lx = 0, ly = 0, rx = 0, ry = 0;
   float lt = 0, rt = 0;
+  bool squareHeld = false;
   bool hand = false, sprint = false, duck = false, grip = false;
   bool action = false;
   int p2 = 0, p2attack = 0;

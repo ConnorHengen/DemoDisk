@@ -45,13 +45,26 @@ struct Game {
   static constexpr float dt = 1.f / 120;
   Player a[12];
   V puck, vel, spot;
-  int arenaId = 0;
+  int arenaId = 0, school[2]{};
+  float mana[2]{50, 50}, spell[2]{}, armour[12]{};
+  bool activeSpell(int team, int kind) const {
+    return spell[team] > 0 && school[team] == kind;
+  }
+  void magic(int t) {
+    if (mana[t] < 100 || !hazards() || spell[t] > 0)
+      return;
+    mana[t] = 0;
+    spell[t] = 5;
+    event = 4;
+  }
+
   float hazardPhase() const { return fmodf(time, 8.f); }
   bool hazards() const {
     return !classic && !shootout && !practice && phase == Live;
   }
   V trap(int sign) const {
-    return {float(sign * (7 + arenaId % 5)),
+    return {float(sign * (7 + arenaId % 5)) +
+                (arenaId % 3 == 1 ? sin(time * 1.6f) * 4.f : 0.f),
             float(sign * (arenaId % 3 - 1) * 4)};
   }
   int drops = 0, attempts[2]{}, passes[2]{}, checks[2]{};
@@ -430,7 +443,8 @@ struct Game {
         u.face = {s, 0};
       if (u.face.len() < .5)
         u.face = {s, 0};
-      V wanted = c.move * (pace * u.speed * (fast ? sprint : 1.f));
+      V wanted = c.move * (activeSpell(1 - i / 6, 1) ? .68f : 1.f) *
+                 (pace * u.speed * (fast ? sprint : 1.f));
       u.v = u.v + (wanted - u.v) * (dt * (c.brake             ? 13.f
                                           : c.move.len() > .1 ? 4.7f
                                                               : 1.65f));
@@ -469,10 +483,13 @@ struct Game {
           release((aim - puck).unit() * passSpeed, c.high ? 3.6f : .5f);
         } else {
           attempts[i / 6]++;
-          release((aim - puck).unit() * ((wrist + bonus * c.charge) * u.power *
-                                         (timer                 ? 1.14f
-                                          : c.move.x * s < -.2f ? .82f
-                                                                : 1.f)),
+          mana[i / 6] = std::min(100.f, mana[i / 6] + 10);
+          release((aim - puck).unit() *
+                      ((wrist + bonus * c.charge) *
+                       (activeSpell(i / 6, 0) ? 1.48f : 1.f) * u.power *
+                       (timer                 ? 1.14f
+                        : c.move.x * s < -.2f ? .82f
+                                              : 1.f)),
                   c.high ? 5.f : 1.6f + c.charge);
         }
         u.swing = .29;
@@ -480,7 +497,7 @@ struct Game {
       } else if (c.hit && u.cool <= 0) {
         u.cool = .72;
         u.swing = .32;
-        u.v = u.v + u.face * 4;
+        u.v = u.v + u.face * (activeSpell(i / 6, 2) ? 9.f : 4.f);
         for (int j = (1 - i / 6) * 6; j < (1 - i / 6) * 6 + 5; j++)
           if (present(j) && distance(u.p, a[j].p) < 2.05 && a[j].dodge <= 0 &&
               a[j].down <= 0) {
@@ -493,9 +510,16 @@ struct Game {
             if (owner == j)
               release(u.face * 10, 2);
             checks[i / 6]++;
-            a[j].down = (classic ? .55f : recovery) * u.power;
+            mana[i / 6] = std::min(100.f, mana[i / 6] + 25);
+            if (hazards() && !activeSpell(j / 6, 3))
+              armour[j] = std::min(3.f, armour[j] + 1);
+            float crush = activeSpell(j / 6, 3)
+                              ? .12f
+                              : 1.f + armour[j] * .18f +
+                                    (activeSpell(i / 6, 2) ? .8f : 0.f);
+            a[j].down = (classic ? .55f : recovery) * u.power * crush;
             a[j].v = (c.brake ? u.face.side() : (a[j].p - u.p).unit()) * 12 *
-                     u.power;
+                     crush * u.power;
             event = 3;
             break;
           }
@@ -551,6 +575,14 @@ struct Game {
       return;
     }
     time += dt;
+    if (hazards())
+      for (int t = 0; t < 2; t++) {
+        spell[t] = std::max(0.f, spell[t] - dt);
+        mana[t] = std::min(100.f, mana[t] + dt * 4);
+        if (t >= humans ? mana[t] >= 100 && owner >= 0
+                        : inputs[t].trick && inputs[t].brake)
+          magic(t);
+      }
     if (owner != carrier) {
       carrier = owner;
       possession = 0;
@@ -578,13 +610,18 @@ struct Game {
         u.penalty -= dt;
         if (!present(i))
           continue;
-        if (hazards() && hazardPhase() > 6 && i % 6 != 5 && u.down <= 0) {
+        if (hazards() && !activeSpell(t, 3) && hazardPhase() > 6 &&
+            i % 6 != 5 && u.down <= 0 && u.dodge <= 0) {
           for (int s : {-1, 1})
             if ((u.p - trap(s)).len() < 1.85f) {
               if (owner == i)
                 release(V{float(s * 8), 3}, 2);
               u.v = V{float(s * 7), float(s * 4)};
-              u.down = 1.12f;
+              u.down = arenaId % 3 == 2 ? .45f : 1.12f;
+              if (arenaId % 3 == 2) {
+                u.energy = 0;
+                u.cool = 2;
+              }
               u.energy *= .65f;
               event = 4;
             }

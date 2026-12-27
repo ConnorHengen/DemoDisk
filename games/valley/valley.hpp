@@ -3,8 +3,29 @@ struct Valley : Run {
   bool riding = false, started = false, won = false;
   Mount mount;
   bool called = false;
+  int rollTicks = 0, found = records.shoes;
+  int parcel = -1;
+  Point stops[3] = {{-23, 0, 10}, {-12, 0, -12}, {24, 0, -18}};
+
+  Point relics[5] = {
+      {-18, 0, 19}, {29, 0, 24}, {-30, 0, -23}, {11, 0, -19}, {35, 0, -9}};
+  Point flock[6] = {{4, 0, 1}, {4, 0, 4},  {-3, 0, 3},
+                    {7, 0, 0}, {-6, 0, 2}, {-3, 0, -3}};
+  Mount rivalHorse;
+  Point rivalPos{};
+  int rivalGate = 0;
+  float rivalYaw = 0;
+  const char *breed() const {
+    return mount.model == 0   ? "BAY / AGILITY"
+           : mount.model == 1 ? "PEARL / ENDURANCE"
+                              : "ASH / SPEED";
+  }
+
   float gaitSpeed = 0;
-  Valley() { mount.level = clamp(records.trust, 0, 4); }
+  Valley() {
+    mount.model = records.breed;
+    mount.level = clamp(records.trust, 0, 4);
+  }
   bool stable = false, training = false;
   int jumpsMade = 0;
   float hoof = 0, sprint = 0, carrots[8] = {}, swing = 0;
@@ -53,6 +74,13 @@ struct Valley : Run {
     display = 2;
   }
   string prompt() const {
+    if (riding && display <= 0 && distance(p, merchant) < 2.6f && !started &&
+        !training)
+      return parcel == 3  ? "Y RETURN SATCHEL"
+             : parcel < 0 ? "Y COURIER RUN"
+                          : "DELIVER TO GOLD MARKER";
+    if (parcel >= 0 && parcel < 3 && distance(p, stops[parcel]) < 3)
+      return "Y DELIVER MAIL";
     if (riding && atStable())
       return "Y   ENTER STABLE";
     if (display > 0)
@@ -68,6 +96,11 @@ struct Valley : Run {
     return "";
   }
   void tick(Input k) {
+    if (records.breed != mount.model || records.shoes != found) {
+      records.breed = mount.model;
+      records.shoes = found;
+      save();
+    }
     if (records.trust != mount.level) {
       records.trust = mount.level;
       save();
@@ -95,6 +128,30 @@ struct Valley : Run {
       }
       return;
     }
+    if (k.use && !training && !started) {
+      if (parcel >= 0 && parcel < 3 && distance(p, stops[parcel]) < 3) {
+        ++parcel;
+        fx(4);
+        tell(parcel == 3 ? "RETURN TO THE POSTMASTER" : "MAIL DELIVERED");
+        return;
+      }
+      if (distance(p, merchant) < 2.6f) {
+        if (parcel == 3) {
+          records.delivery = 1;
+          mount.level = min(4, mount.level + 1);
+          mount.energy = 100;
+          save();
+          parcel = -1;
+          fx(50);
+          tell("EXPRESS SADDLE   CHEAPER SPRINTS");
+        } else {
+          if (parcel < 0)
+            parcel = 0;
+          tell("POSTMASTER   THREE LETTERS FOR THE RANCH");
+        }
+        return;
+      }
+    }
     if (riding && atStable() && k.use) {
       mount.mounted = false;
       stable = true;
@@ -107,9 +164,12 @@ struct Valley : Run {
       return;
     }
     sprint = max(0.f, sprint - .01667f);
-    if (mount.mounted && k.b && mount.energy >= 18 && sprint == 0) {
+    if (mount.mounted && k.b &&
+        mount.energy >=
+            (mount.model == 1 ? 12 : 18) - (records.delivery ? 4 : 0) &&
+        sprint == 0) {
       sprint = 1.5;
-      mount.energy -= 18;
+      mount.energy -= (mount.model == 1 ? 12 : 18) - (records.delivery ? 4 : 0);
       fx(10);
     }
     if (!mount.mounted && k.action) {
@@ -136,24 +196,53 @@ struct Valley : Run {
         }
       }
     }
-    if (k.aim)
+    for (auto &hen : flock) {
+      float d = distance(p, hen);
+      Point q =
+          hen + (d < 3 ? (hen - p) * (.08f / max(.1f, d)) : hen * (-.001f));
+      if (clear(q))
+        hen = q;
+    }
+    for (int i = 0; i < 5; i++)
+      if (!(found >> i & 1) && distance(p, relics[i]) < 1.6) {
+        found |= 1 << i;
+        fx(4);
+        mount.energy = 100;
+        if (found == 31) {
+          mount.level = 4;
+          tell("FIVE SHOES   MAX TRUST");
+        } else
+          tell("LUCKY SHOE   STAMINA RESTORED");
+      }
+    if (rollTicks)
+      --rollTicks;
+    if (!mount.mounted && k.a && distance(p, horse) > 3 && !rollTicks) {
+      rollTicks = 22;
+      fx(16);
+    }
+    if (k.aim || k.grip)
       yaw += atan2(sin(facing - yaw), cos(facing - yaw)) * .15f;
     Point delta = travel(k, yaw);
     float strength = hypot(delta.x, delta.z);
     if (strength > .01) {
       float desiredYaw = atan2(delta.x, delta.z);
       float angle = atan2(sin(desiredYaw - facing), cos(desiredYaw - facing));
-      float turn = .15f - .004f * min(gaitSpeed, 20.f);
+      float turn =
+          (mount.model == 0 ? .17f : .145f) - .004f * min(gaitSpeed, 20.f);
       facing = mount.mounted ? facing + clamp(angle, -turn, turn) : desiredYaw;
     }
-    float speed =
-        mount.mounted
-            ? (mount.energy > 0 ? (sprint > 0 ? 17 : 8) + mount.level : 5)
-            : 4.8f;
+    float speed = mount.mounted ? (mount.energy > 0
+                                       ? (sprint > 0 ? 17 : 8) + mount.level +
+                                             (mount.model == 2 ? 2 : 0)
+                                       : 5)
+                                : (k.fire ? 7.2f : 4.8f);
     Point next = p + delta * (speed / 60);
+    if (rollTicks && !mount.mounted)
+      next = p + Point{sin(facing), 0, cos(facing)} * .185f;
     if (mount.mounted) {
-      float desired = speed * strength;
-      gaitSpeed += clamp(desired - gaitSpeed, -.48f, .26f);
+      float desired = k.fire ? 0 : speed * strength;
+      gaitSpeed += clamp(desired - gaitSpeed, k.fire ? -1.2f : -.48f,
+                         mount.model == 0 ? .33f : .26f);
       next = p + Point{sin(facing), 0, cos(facing)} * (gaitSpeed / 60);
       if (!clear(next))
         gaitSpeed *= .5f;
@@ -244,6 +333,10 @@ struct Valley : Run {
         if (k.use && jump == 0) {
           if (!started && !training && !won && distance(p, guide) < 3) {
             started = true;
+            rivalPos = p + Point{1.7, 0, 0};
+            rivalGate = stage;
+            rivalHorse.mounted = true;
+            rivalHorse.model = (mount.model + 1) % 3;
             clock = 0;
             tell("RIDE THROUGH FIVE ARCHES");
           } else {
@@ -257,7 +350,29 @@ struct Valley : Run {
       }
       if (started && !won) {
         clock += .01667f;
-        if (clock > 45) {
+        int finishGate = stage < 5 ? 5 : 10;
+        if (rivalGate < finishGate) {
+          Point dest = posts[rivalGate];
+          float d = distance(dest, rivalPos);
+          if (d < 1)
+            rivalGate++;
+          else {
+            rivalYaw = atan2(dest.x - rivalPos.x, dest.z - rivalPos.z);
+            rivalHorse.speed = stage < 5 ? 6.4f : 8.8f;
+            float travel = rivalHorse.speed / 60;
+            Point q = rivalPos + (dest - rivalPos) * (travel / d);
+            if (!clear(q, .15f))
+              q = rivalPos + Point{cos(rivalYaw), 0, -sin(rivalYaw)} * travel;
+            if (clear(q, .1f))
+              rivalPos = q;
+            rivalHorse.dist += travel;
+          }
+        }
+        if (rivalGate >= finishGate) {
+          started = false;
+          stage = finishGate - 5;
+          tell("RIVAL WON   RETRY AT GUIDE");
+        } else if (clock > 45) {
           started = false;
           stage -= stage % 5;
           tell("TIME UP   RETURN TO GUIDE");
@@ -296,7 +411,9 @@ struct Valley : Run {
     }
     Point origin = ground(p) + Point{0, mount.mounted ? 1.7f : 1.2f, 0};
     Point back{-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)};
-    float length = mount.mounted ? 7 : 5;
+    float length = (mount.mounted ? 7 : 5) + (records.setup[2] == 1   ? 2
+                                              : records.setup[2] == 2 ? -1
+                                                                      : 0);
     for (float d = .45; d < length; d += .18) {
       Point q = origin + back * d;
       if (!clear(q, .14) && abs(q.x) < 47 && abs(q.z) < 47) {
@@ -332,6 +449,30 @@ struct Valley : Run {
         w.block(q + Point{2 * s, 1, -2.55}, .45, .83, .08, -1, gold);
       w.tree(ground(h + Point{4, 0, 2}));
     }
+    for (int i = 0; i < 5; i++)
+      if (!(found >> i & 1)) {
+        Point q = ground(relics[i]) + Point{0, 1 + .18f * sin(elapsed * 3), 0};
+        for (int j = 0; j < 12; j++) {
+          float t = j * .39f - .57f;
+          w.orb(q + Point{.31f * cos(t), -.32f * sin(t), 0}, .09, .09, .08,
+                gold);
+        }
+      }
+    for (auto h : flock) {
+      Point q = ground(h) + Point{0, .25f + .045f * sin(elapsed * 20 + h.x), 0};
+      w.orb(q, .19, .17, .23, white);
+      w.orb(q + Point{0, .19, .15}, .11, .13, .12, white);
+      w.orb(q + Point{0, .31, .15}, .06, .055, .08, 0xc13022);
+      w.orb(q + Point{0, .19, .27}, .045, .04, .07, gold);
+    }
+    if (started && !won) {
+      w.pose(ground(rivalPos), rivalYaw);
+      rivalHorse.horse({});
+      w.pose({}, 0);
+    }
+    w.person(ground(merchant), 0xb94c31, .05f * sin(elapsed), -1);
+    w.block(ground(merchant) + Point{1, 0, 0}, .09, 1.3, .09, 6);
+    w.block(ground(merchant) + Point{1, 1.2, 0}, .38, .48, .29, -1, 0xb22211);
     w.person(ground(guide), 0x39874e, 0, -1);
     if (riding) {
       for (int i = 0; i < 8; i++)
@@ -359,19 +500,29 @@ struct Valley : Run {
       }
     }
     if (!mount.mounted) {
-      w.pose(ground(p) + Point{0, jump + .025f * sin(elapsed * 4), 0}, facing);
-      w.person({}, riding ? 0x365782 : 0x7393bb, .15 * sin(step),
-               riding ? -1 : sin(swing * 8.72f));
+      w.pose(ground(p) + Point{0,
+                               jump + .025f * sin(elapsed * 4) +
+                                   (rollTicks ? .74f : 0.f),
+                               0},
+             facing, 0, rollTicks * .2856f);
+      if (rollTicks) {
+        w.orb({}, .4, .43, .49, 0x365782);
+        w.orb({0, .35, .12}, .23, .22, .21, 0xdfa579);
+      } else
+        w.person({}, riding ? 0x365782 : 0x7393bb, .15 * sin(step),
+                 riding ? -1 : sin(swing * 8.72f));
       w.pose({}, 0);
     }
     Point goal = target();
     if (riding && !started && !training && mount.mounted)
       goal = guide;
+    if (!started && !training && parcel >= 0)
+      goal = parcel < 3 ? stops[parcel] : merchant;
     w.orb(ground(goal) + Point{0, 2.8f + .17f * sin(elapsed * 4), 0}, .22, .34,
           .22, gold);
     w.present();
     if (riding) {
-      box(9, 32, 248, 44, 0x342418, 195);
+      box(9, 32, 248, 86, 0x342418, 195);
       for (int i = 0; i < 5; i++) {
         if (mount.energy > i * 20)
           icon(0, 30 + 34 * i, 53, 36);
@@ -390,21 +541,52 @@ struct Valley : Run {
         label("RAILS PB " + num(records.rails / 100) + "." +
                   num(records.rails % 100) + " S",
               480, 92, 1.3);
+      label(breed(), 110, 83, 1.24, gold);
+      if (started && !won)
+        label("RIVAL " + num(rivalGate) + "/10", 404, 68, 1.3, gold);
+      for (int j = 0; j < 5; j++)
+        oval(26 + j * 19, 107, 6, 6, found >> j & 1 ? gold : ink);
       label(num(mount.level), 235, 46, 1.7, gold);
       if (training || started) {
         icon(3, 316, 55, 40);
         label((training ? num(jumpsMade) + "/3" : num(stage) + "/10") + "   " +
                   num(clock) + " S",
               403, 47, 1.6);
-      } else
-        label("STABLE   /   WEST", 368, 48, 1.5, gold);
+      } else {
+        box(264, 32, 208, 44, ink, 150);
+        label(parcel >= 0 ? "MAIL   " + num(parcel) + "/3"
+                          : "STABLE W   POST E",
+              368, 48, 1.45, gold);
+      }
     }
-    oval(581, 113, 43, 43, ink);
-    Point diff = goal - p;
-    float scale = min(1.f, 37 / max(1.f, distance(goal, p)));
-    oval(581 + (diff.x * cos(yaw) - diff.z * sin(yaw)) * scale,
-         113 - (diff.x * sin(yaw) + diff.z * cos(yaw)) * scale, 4, 4, gold);
-    oval(581, 113, 3, 3, cyan);
+    oval(581, 113, 45, 45, 0x442d1d);
+    oval(581, 113, 43, 43, gold);
+    oval(581, 113, 41, 41, 0x334c35);
+    auto dotMap = [&](Point q, float size, Color c, bool edge = false) {
+      Point diff = q - p;
+      float dist = distance(q, p);
+      if (!edge && dist > 37)
+        return;
+      float scale = min(1.f, 37 / max(1.f, dist));
+      float x = 581 + (diff.x * cos(yaw) - diff.z * sin(yaw)) * scale;
+      float y = 113 - (diff.x * sin(yaw) + diff.z * cos(yaw)) * scale;
+      oval(x, y, size + 1, size + 1, ink);
+      oval(x, y, size, size, c);
+    };
+    dotMap(merchant, 3, 0xff6622);
+    for (auto h : houses)
+      dotMap(h, 3, 0xbc8166);
+    for (int i = 0; i < 5; i++)
+      if (!(found >> i & 1))
+        dotMap(relics[i], 1.6, white);
+    if (started)
+      dotMap(rivalPos, 3, 0xff4325, true);
+    if (!mount.mounted)
+      dotMap(horse, 3, 0xcca0ff, true);
+    dotMap(goal, 4, gold, true);
+    line(577, 116, 581, 107, cyan);
+    line(585, 116, 581, 107, cyan);
+    label("N", 581 - 36 * sin(yaw), 109 - 36 * cos(yaw), 1, white);
     label(num(distance(p, goal)) + " M", 581, 162, 1.3);
     box(92, 294, 456, 31, ink, 200);
     label(prompt(), 320, 303, 1.45, gold);
