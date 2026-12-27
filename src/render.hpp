@@ -13,7 +13,7 @@ using Color = unsigned;
 constexpr Color white = 0xf1f6ff, cyan = 0x62efff, gold = 0xffce79,
                 ink = 0x080b16;
 SDL_Renderer *r;
-SDL_Texture *atlas, *previews[2], *shrine, *roster[13];
+SDL_Texture *atlas, *previews[2], *shrine, *ravine, *roster[13];
 struct Slot {
   string id, title, help;
 } slots[8];

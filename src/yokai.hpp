@@ -2,7 +2,7 @@ struct Yokai : Run {
   struct Fighter {
     float x, y = 0, v = 0;
     int id = 0, hp = 100, meter = 0, move = 0, age = 0, hurt = 0;
-    bool guard = false, hit = false;
+    bool guard = false, hit = false, walking = false;
     int start() { return move == 1 ? 5 : move == 2 ? 13 : 10; }
     int reach() { return (move == 1 ? 61 : move == 2 ? 85 : 105) + id % 3 * 4; }
     bool active() {
@@ -32,6 +32,7 @@ struct Yokai : Run {
     if (!f.y)
       f.v = 0;
     f.guard = false;
+    f.walking = false;
     if (f.hurt) {
       f.hurt--;
       return;
@@ -47,6 +48,7 @@ struct Yokai : Run {
     }
     if (jump && !f.y)
       f.v = 12;
+    f.walking = dir != 0;
     f.x = clamp(f.x + dir * (2.85f - .13f * (f.id % 3)), 59.f, 581.f);
     if (attack) {
       if (attack == 3) {
@@ -146,11 +148,12 @@ struct Yokai : Run {
                              flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
   void paint() {
-    SDL_RenderTexture(r, shrine, nullptr, nullptr);
+    SDL_RenderTexture(r, select || level % 2 ? shrine : ravine, nullptr,
+                      nullptr);
     if (select) {
       box(0, 0, 640, 360, ink, 115);
       turbo("TOKI DOKI YOKAI", 320, 38, 3.6, gold);
-      sprite(a.id, int(elapsed * 2) % 3, 150, 284, 204);
+      sprite(a.id, int(elapsed * 2) % 6, 150, 284, 204);
       for (int i = 0; i < 13; i++) {
         int x = 283 + i % 5 * 63, y = 102 + i / 5 * 63;
         box(x, y, 60, 60, i == a.id ? gold : 0x674345);
@@ -171,12 +174,14 @@ struct Yokai : Run {
       oval(f.x, 294, 52, 8, ink);
       int dir = f.x < (second ? a : b).x ? 1 : -1;
       bool swing = f.move && f.age >= f.start() - 2 && f.age < f.start() + 6;
-      sprite(f.id,
-             f.hurt  ? 3
-             : swing ? min(f.move, 2)
-                     : 0,
-             f.x + (swing ? dir * (f.reach() - 61) * .62f : 0), 294 - f.y,
-             132 + (swing ? 14 : 0) + 2 * sin(elapsed * 6), dir < 0);
+      int frame = f.hurt || !f.hp     ? 5
+                  : swing             ? (f.move == 1 ? 3 : 4)
+                  : f.guard || f.move ? 2
+                  : f.y               ? 1
+                  : f.walking         ? int(elapsed * 11) % 2
+                                      : 0;
+      sprite(f.id, frame, f.x + (swing ? dir * (f.reach() - 61) * .72f : 0),
+             294 - f.y, 140, dir < 0);
       if (f.guard)
         label("GUARD", f.x, 150, 1.4, cyan);
       if (f.move && !swing && f.age < f.start())

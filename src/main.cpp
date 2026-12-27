@@ -885,6 +885,9 @@ int main(int argc, char **argv) {
   if (!world.init() || !motion || !jungle || !terminal || !tarot)
     return 6;
   shrine = load("assets/shrine.png");
+  ravine = load("assets/ravine.png");
+  if (!shrine || !ravine)
+    return 1;
   for (int i = 0; i < 13; i++)
     if (!(roster[i] = load(("assets/yokai/" + num(i) + ".png").c_str())))
       return 1;
