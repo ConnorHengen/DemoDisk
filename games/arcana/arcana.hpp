@@ -1,5 +1,5 @@
 #pragma once
-SDL_Texture *sheets[3], *major[22];
+SDL_Texture *sheets[3], *majorTextures[22];
 struct Arcana : Run {
   bool binder = false;
   int page = 0, lastSuit = -1, chain = 0;
@@ -18,7 +18,7 @@ struct Arcana : Run {
   float flash = 0, deal = 0;
   string report = "OPEN A PACK TO BEGIN";
   static string title(int n) {
-    static const string major[] = {
+    static const string majorTextures[] = {
         "FOOL",       "MAGICIAN", "PRIESTESS",  "EMPRESS",  "EMPEROR",
         "HIEROPHANT", "LOVERS",   "CHARIOT",    "STRENGTH", "HERMIT",
         "FORTUNE",    "JUSTICE",  "HANGED MAN", "DEATH",    "TEMPERANCE",
@@ -29,7 +29,7 @@ struct Arcana : Run {
                                   "6",    "7",      "8",     "9",   "10",
                                   "PAGE", "KNIGHT", "QUEEN", "KING"};
     if (n < 22)
-      return major[n];
+      return majorTextures[n];
     return face[(n - 22) % 14] + " " + suit[(n - 22) / 14];
   }
   static string effect(Card c) {
@@ -72,7 +72,7 @@ struct Arcana : Run {
                              theme == 2 ? 172 : 255, theme == 0 ? 255 : 198);
       if (i < 22) {
         SDL_FRect idleFrame{0, 0, 256, 256};
-        SDL_RenderTexture(r, major[i], &idleFrame, &dst);
+        SDL_RenderTexture(r, majorTextures[i], &idleFrame, &dst);
       } else
         SDL_RenderTexture(r, art, &source, &dst);
       label(title(i), x + 48, y + 7, 1.1, gold);
@@ -389,7 +389,7 @@ struct Arcana : Run {
       frame = flash > .23f ? 2 : 3;
     SDL_FRect src{frame * 256.f, 0, 256, 256},
         dst{x - size / 2, y - size, size, size};
-    SDL_RenderTextureRotated(r, major[i], &src, &dst, 0, nullptr,
+    SDL_RenderTextureRotated(r, majorTextures[i], &src, &dst, 0, nullptr,
                              row ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
   void paint() {

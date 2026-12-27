@@ -1025,8 +1025,8 @@ int main(int argc, char **argv) {
       return 6;
   }
   for (int i = 0; i < 22; i++) {
-    major[i] = load(("assets/major/" + num(i) + ".png").c_str());
-    if (!major[i] || major[i]->w != 1024 || major[i]->h != 256)
+    majorTextures[i] = load(("assets/major/" + num(i) + ".png").c_str());
+    if (!majorTextures[i] || majorTextures[i]->w != 1024 || majorTextures[i]->h != 256)
       return 6;
   }
   clay = load("assets/clay.png");
