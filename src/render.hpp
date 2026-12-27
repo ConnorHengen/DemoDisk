@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 using namespace std;
 using Color = unsigned;
@@ -90,16 +91,31 @@ void turbo(string s, float x, float y, float size, Color c = white) {
     }
 }
 void label(string s, float x, float y, float size = 1.5, Color c = white) {
-  float start = x - stb_easy_font_width(s.data()) * size / 2;
+  // Reserve the full width of each controller symbol before centering.
+  auto button = [&](size_t i) {
+    return (!i || s[i - 1] == ' ') && i + 1 < s.size() && s[i + 1] == ' ' &&
+           string_view("ABXY").find(s[i]) != string_view::npos;
+  };
+  float width = stb_easy_font_width(s.data());
   for (size_t i = 0; i < s.size(); i++)
-    if ((!i || s[i - 1] == ' ') && i + 1 < s.size() && s[i + 1] == ' ' &&
-        string("ABXY").find(s[i]) != string::npos) {
-      auto before = s.substr(0, i);
-      symbol(s[i],
-             start + stb_easy_font_width(before.data()) * size + size * 2.6f,
-             y + 4 * size, max(4.f, 3 * size));
-      s[i] = ' ';
+    if (button(i))
+      width += 10 - (stb_easy_font_charinfo[s[i] - 32].advance & 15);
+  size = min(size, 620.f / max(1.f, width));
+  float start = x - width * size / 2;
+  size_t begin = 0;
+  for (size_t i = 0; i < s.size(); i++)
+    if (button(i)) {
+      string part = s.substr(begin, i - begin);
+      float w = stb_easy_font_width(part.data()) * size;
+      if (w)
+        label(part, start + w / 2, y, size, c);
+      start += w;
+      symbol(s[i], start + 5 * size, y + 4 * size, max(3.f, 3 * size));
+      start += 10 * size;
+      begin = i + 1;
     }
+  if (begin)
+    s.erase(0, begin);
   struct V {
     float x, y, z;
     unsigned char rgba[4];
@@ -139,7 +155,12 @@ void controls(Slot s) {
   symbol('Y', 396, 141, 6);
   symbol('X', 375, 162, 6);
   symbol('B', 417, 162, 6);
-  label("CONTROLLER   /   01", 320, 264, 1.3, cyan);
+  label(s.id == "white_signal" || s.id == "willow_reins"
+            ? "LEFT STICK   MOVE     RIGHT STICK   CAMERA"
+        : s.id == "y2k_rcr"    ? "LEFT STICK   STEER"
+        : s.id == "feudal_ice" ? "LEFT STICK   SKATE     RIGHT STICK   SHOT"
+                               : "D-PAD   /   LEFT STICK",
+        320, 264, 1.3, cyan);
   label(s.help, 320, 290, 1.52, white);
   label("OPTIONS   /   PAUSE", 320, 320, 1.2, gold);
 }

@@ -9,6 +9,7 @@ struct Station : Run {
   int weapon = 0, mag[4] = {12, 5, 24, 0}, reserve[4] = {24, 10, 48, 0},
       cap[4] = {12, 5, 24, 0};
   string names[4] = {"P9", "BORE", "VX24", "ICE PICK"};
+  float zoom = 0;
   float flash = 0, impact = 0, step = 0, dialogue = 0;
   Point strike{};
   int decal = 13;
@@ -33,6 +34,7 @@ struct Station : Run {
     int hp = 3;
     float timer = 0;
     bool rifleman = false;
+    float gait = 0;
   };
   Guard guards[11] = {{{0, 0, 11}},
                       {{5, 4, 17}},
@@ -304,7 +306,8 @@ struct Station : Run {
       Point next = c.p + c.v * (1.f / 60);
       if (next.y <= floorAt(next)) {
         if (c.blood) {
-          wallMark(next, c.v, true);
+          if (c.v.y < 0)
+            wallMark(next, c.v, true);
           c.life = 0;
         } else {
           next.y = floorAt(next) + .01f;
@@ -343,7 +346,8 @@ struct Station : Run {
       hp = 100;
       fx(35);
     }
-    aim = k.aim;
+    aim = k.aim && weapon != 3;
+    zoom += ((aim ? 1.f : 0.f) - zoom) * .24f;
     yaw += k.rx * (aim ? .022f : .045f);
     pitch = clamp(pitch + k.ry * (aim ? .018f : .036f), -1.35f, 1.35f);
     if (k.x) {
@@ -410,7 +414,7 @@ struct Station : Run {
         if (abs(v.y) > 1.7 || d > 13)
           continue;
         bool clear = true;
-        for (float t = .03; t < 1; t += .03)
+        for (float t = .005f; t < 1; t += .09f / max(.09f, d))
           if (blocked(g.pos + v * t + Point{0, 1, 0})) {
             clear = false;
             break;
@@ -420,8 +424,11 @@ struct Station : Run {
         if (d > (g.rifleman ? 9 : 2)) {
           Point q = g.pos + v * (.023f / d);
           q.y = g.pos.y;
-          if (!blocked(q + Point{0, .15, 0}, .3) && abs(floorAt(q) - q.y) < .1)
+          if (!blocked(q + Point{0, .15, 0}, .3) &&
+              abs(floorAt(q) - q.y) < .1) {
             g.pos = q;
+            g.gait += .11f;
+          }
         } else if (g.timer <= 0) {
           g.timer = g.rifleman ? 1.65f : 1.2f;
           fx(g.rifleman ? 25 : g.pos.z < 0 ? 34 : 27);
@@ -435,7 +442,7 @@ struct Station : Run {
   void paint() {
     auto &w = world;
     w.begin(eye(), yaw, pitch, 0x13223d, 0x7189a1, lamp ? 47 : 20, lamp);
-    w.focal = aim ? 360 : 240;
+    w.focal = 240 + 120 * zoom;
     for (int i = -5; i < 5; i++)
       for (int j = -19; j < 10; j++) {
         float x = i * 4, z = j * 4;
@@ -509,7 +516,7 @@ struct Station : Run {
       if (g.hp > 0) {
         if (g.rifleman) {
           w.pose(g.pos, atan2(p.x - g.pos.x, p.z - g.pos.z));
-          crew[1].paint(elapsed * 6, true);
+          crew[1].paint(g.gait, true);
           w.block({.17, 1.31, .59}, .085, .14, .46, -1, 0x141826);
           if (g.timer > 1.54)
             w.orb({.17, 1.38, 1.1}, .12, .15, .12, gold);
@@ -518,7 +525,7 @@ struct Station : Run {
         }
         if (g.pos.z < 0) {
           w.pose(g.pos, atan2(p.x - g.pos.x, p.z - g.pos.z));
-          crew[2].paint(elapsed * 5, true);
+          crew[2].paint(g.gait, true);
           w.pose({}, 0);
           continue;
         }
@@ -588,8 +595,8 @@ struct Station : Run {
     w.cs = w.cp = 1;
     w.sn = w.sp = 0;
     w.focal = 225;
-    float x = aim ? .155f : .24f,
-          y = (aim ? -.276f : -.29f) - (reload > 0 ? .16f : 0);
+    float x = .24f - .085f * zoom,
+          y = (-.29f + .014f * zoom) - (reload > 0 ? .16f : 0);
     if (weapon == 3) {
       float f = max(0.f, cool) * 2;
       w.block({x, y - .32f, .63f - f * .14f}, .023, .69, .023, 6);

@@ -26,7 +26,8 @@ struct Race : Run {
   Auto cars[4];
   Point path[N], normal[N];
   int model = 0, track = 0, rank = 1;
-  float time = 0, camera = 0, spin = 0, impact = 0;
+  float chaseHeight = 0, chaseDistance = 6.6f, time = 0, camera = 0, spin = 0,
+        impact = 0;
   float cooldown[12] = {}, boost = 0;
   Point item(int i) const { return edge(7 + i * 13, (i % 3 - 1) * 4.5f); }
   Race() { build(); }
@@ -80,6 +81,8 @@ struct Race : Run {
       c.body = c.p.y;
     }
     camera = cars[0].yaw;
+    chaseHeight = cars[0].body + 2.8f;
+    chaseDistance = 6.6f;
   }
   void suspension(Auto &c, float accel, float lateral) {
     Point f = forward(c.yaw), r = {f.z, 0, -f.x};
@@ -230,7 +233,12 @@ struct Race : Run {
     if (k.x) {
       me.p = edge(me.segment, 0);
       me.v = {};
-      me.yaw = atan2(-normal[me.segment].z, normal[me.segment].x);
+      me.body = me.p.y;
+      me.speed = me.steer = me.vertical = me.pitch = me.roll = 0;
+      boost = 0;
+      chaseHeight = me.body + 2.8f;
+      chaseDistance = 6.6f;
+      camera = me.yaw = atan2(-normal[me.segment].z, normal[me.segment].x);
     }
     boost = max(0.f, boost - dt);
     for (int i = 0; i < 12; i++) {
@@ -288,6 +296,9 @@ struct Race : Run {
         rank++;
     }
     camera += angle(me.yaw - camera) * .105f;
+    chaseDistance += (6.6f + abs(me.speed) * .023f - chaseDistance) * .07f;
+    Point behind = me.p - forward(camera) * chaseDistance;
+    chaseHeight += (elevation(behind) + 2.8f - chaseHeight) * .14f;
     if (me.progress >= 2 * N || me.damage >= 100) {
       screen = Results;
       if (me.damage < 100)
@@ -418,9 +429,10 @@ struct Race : Run {
     auto &w = world;
     auto &c = cars[0];
     Point f = forward(camera);
-    Point eye = c.p - f * (6.6f + abs(c.speed) * .023f);
-    eye.y = elevation(eye) + 2.8;
-    w.begin(eye, camera, .195, track == 2 ? 0x0d0428 : 0x3766ac,
+    Point eye = c.p - f * chaseDistance;
+    eye.y = max(elevation(eye) + 2.1f, chaseHeight);
+    w.begin(eye, camera, atan2(eye.y - c.body - 1.46f, chaseDistance),
+            track == 2 ? 0x0d0428 : 0x3766ac,
             track == 2   ? 0x562465
             : track == 1 ? 0xd8ecd9
                          : 0xffc1aa,

@@ -73,6 +73,7 @@ struct Depths : Run {
            (kind(i) == 1 ? 42 * sin(t * 2 + i) : 0);
   }
   float py(int i) { return 232 - (i * (room + 1) + i / 4) % 3 * 32; }
+  static constexpr float mouth = 16, tongueHeight = 45;
   float reach() {
     return (room >= 2 ? 170 : 118) * sin(3.14159f * attack / .32f);
   }
@@ -180,7 +181,7 @@ struct Depths : Run {
         if (cracks[i] > 3)
           cracks[i] = 0;
       }
-      if (cracks[i] > .52 || abs(dx) > 53 || old > h || y < h)
+      if (vy < 0 || cracks[i] >= .52 || abs(dx) > 53 || old > h || y < h)
         continue;
       if (vy > 3)
         fx(22);
@@ -220,8 +221,9 @@ struct Depths : Run {
         float top = b.y - (b.large ? 80 : 49);
         bool stomp = vy > 0 && old <= top + 4 && y >= top && abs(x - b.x) < 32;
         float dx = (b.x - x) * dir;
-        if (stomp || (attack > 0 && dx >= -8 && dx < reach() + 23 &&
-                      abs(y - b.y) < 45)) {
+        if (stomp ||
+            (attack > 0 && dx >= mouth - 25 && dx <= mouth + reach() + 25 &&
+             y - tongueHeight >= top - 4 && y - tongueHeight <= b.y + 4)) {
           fx(2);
           if (stomp) {
             vy = -8.6;
@@ -420,11 +422,11 @@ struct Depths : Run {
     else if (cool <= 0 || int(cool * 12) % 2) {
       if (attack > 0) {
         frame(idle, 0, u, y, 72, dir < 0);
-        float end = u + dir * (20 + reach());
+        float end = u + dir * (mouth + reach());
         for (int j = 0; j < 7; j++)
-          line(u + dir * 16, y - 48 + j, end, y - 48 + j,
-               j < 2 ? 0xffc6bb : 0xdd384e);
-        oval(end, y - 45, 7, 5, 0xfa6b73);
+          line(u + dir * mouth, y - tongueHeight - 3 + j, end,
+               y - tongueHeight - 3 + j, j < 2 ? 0xffc6bb : 0xdd384e);
+        oval(end, y - tongueHeight, 7, 5, 0xfa6b73);
 
       } else if (!moving && vy == 0) {
         static int frames[] = {0, 0, 1, 2, 2, 1, 0, 3};

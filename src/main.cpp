@@ -60,6 +60,7 @@ void change(Mode m) {
   mode = m;
   timer = 0;
 }
+SDL_Process *hockey = nullptr;
 void launchHockey() {
   string path = "assets/hockey/FeudalIce";
 #ifdef __APPLE__
@@ -69,24 +70,22 @@ void launchHockey() {
 #endif
   path = filesystem::absolute(path).string();
   const char *args[] = {path.c_str(), nullptr};
+  change(Menu);
+  if (test)
+    return;
+  hockey = SDL_CreateProcess(args, false);
+  if (!hockey) {
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
+                             ("Could not start hockey. Run bash build-mac.sh "
+                              "with FeudalIce checked out beside DemoDisk.\n" +
+                              string(SDL_GetError()))
+                                 .c_str(),
+                             window);
+    return;
+  }
   if (stream)
     SDL_PauseAudioStreamDevice(stream);
   SDL_HideWindow(window);
-  auto proc = SDL_CreateProcess(args, false);
-  int code = 1;
-  if (proc) {
-    SDL_WaitProcess(proc, true, &code);
-    SDL_DestroyProcess(proc);
-  }
-  SDL_ShowWindow(window);
-  if (stream)
-    SDL_ResumeAudioStreamDevice(stream);
-  if (code)
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
-                             "Hockey unavailable. Build with a sibling "
-                             "FeudalIce checkout using build-mac.sh.",
-                             window);
-  change(Menu);
 }
 void start() {
   if (!test)
@@ -892,6 +891,8 @@ int main(int argc, char **argv) {
         SDL_CloseGamepad(pad);
         pad = nullptr;
       }
+      if (hockey)
+        continue;
       if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         any = true;
         auto c = e.key.key;
@@ -921,11 +922,10 @@ int main(int argc, char **argv) {
       if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
           !(mode == Play && slot == 1)) {
         any = true;
-        int x = e.button.x, y = e.button.y;
+        float mx = e.button.x, my = e.button.y;
         if (e.button.button == SDL_BUTTON_LEFT && mode == Menu) {
-          float mx, my;
-          SDL_RenderCoordinatesFromWindow(r, x, y, &mx, &my);
-          k.a = my >= 287 && my < 331;
+
+          k.a = mx >= 152 && mx <= 488 && my >= 287 && my < 331;
           for (int i = 0; i < 8; i++)
             if (hypot(mx - bubbles[i].x, my - bubbles[i].y) < 27) {
               if (i == slot)
@@ -939,6 +939,28 @@ int main(int argc, char **argv) {
         else
           k.a = true;
       }
+    }
+    if (hockey) {
+      int code = 0;
+      if (!SDL_WaitProcess(hockey, false, &code)) {
+        SDL_Delay(20);
+        continue;
+      }
+      SDL_DestroyProcess(hockey);
+      hockey = nullptr;
+      SDL_ShowWindow(window);
+      SDL_RaiseWindow(window);
+      if (stream)
+        SDL_ResumeAudioStreamDevice(stream);
+      if (code)
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
+                                 "The hockey game exited with an error.",
+                                 window);
+      last = SDL_GetTicksNS();
+      lag = 0;
+      k = {};
+      back = any = false;
+      continue;
     }
     auto keys = SDL_GetKeyboardState(nullptr);
     auto held = [&](SDL_Scancode c, SDL_GamepadButton b, SDL_GamepadAxis a,
@@ -1007,6 +1029,8 @@ int main(int argc, char **argv) {
     SDL_RenderPresent(r);
     SDL_Delay(1);
   }
+  if (hockey)
+    SDL_DestroyProcess(hockey);
   save();
   SDL_DestroyAudioStream(stream);
   SDL_free(wav);
