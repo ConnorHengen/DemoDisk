@@ -1,0 +1,442 @@
+[
+  {
+    "name": "Northmen",
+    "arena": "Valhalla's Fjord",
+    "home": "ae1739",
+    "away": "ffc05a",
+    "players": [
+      {
+        "name": "Bjorn",
+        "number": 1,
+        "speed": 0.95,
+        "power": 1.24
+      },
+      {
+        "name": "Erik",
+        "number": 2,
+        "speed": 1.007,
+        "power": 1.166
+      },
+      {
+        "name": "Ulf",
+        "number": 3,
+        "speed": 0.988,
+        "power": 1.19
+      },
+      {
+        "name": "Ivar",
+        "number": 4,
+        "speed": 0.912,
+        "power": 1.29
+      },
+      {
+        "name": "Harald",
+        "number": 5,
+        "speed": 0.893,
+        "power": 1.314
+      },
+      {
+        "name": "Leif",
+        "number": 6,
+        "speed": 0.95,
+        "power": 1.24
+      }
+    ]
+  },
+  {
+    "name": "Bone Legion",
+    "arena": "The Frozen Crypt",
+    "home": "254941",
+    "away": "e4e2bc",
+    "players": [
+      {
+        "name": "Marrow",
+        "number": 11,
+        "speed": 1.03,
+        "power": 1.05
+      },
+      {
+        "name": "Rattle",
+        "number": 12,
+        "speed": 1.092,
+        "power": 0.987
+      },
+      {
+        "name": "Dust",
+        "number": 13,
+        "speed": 1.071,
+        "power": 1.008
+      },
+      {
+        "name": "Mort",
+        "number": 14,
+        "speed": 0.989,
+        "power": 1.092
+      },
+      {
+        "name": "Fang",
+        "number": 15,
+        "speed": 0.968,
+        "power": 1.113
+      },
+      {
+        "name": "Crypt",
+        "number": 16,
+        "speed": 1.03,
+        "power": 1.05
+      }
+    ]
+  },
+  {
+    "name": "Court Fools",
+    "arena": "The Fool's Court",
+    "home": "97228a",
+    "away": "a3d22e",
+    "players": [
+      {
+        "name": "Pip",
+        "number": 21,
+        "speed": 1.16,
+        "power": 0.84
+      },
+      {
+        "name": "Flip",
+        "number": 22,
+        "speed": 1.23,
+        "power": 0.79
+      },
+      {
+        "name": "Quip",
+        "number": 23,
+        "speed": 1.206,
+        "power": 0.806
+      },
+      {
+        "name": "Jack",
+        "number": 24,
+        "speed": 1.114,
+        "power": 0.874
+      },
+      {
+        "name": "Motley",
+        "number": 25,
+        "speed": 1.09,
+        "power": 0.89
+      },
+      {
+        "name": "Grin",
+        "number": 26,
+        "speed": 1.16,
+        "power": 0.84
+      }
+    ]
+  },
+  {
+    "name": "Free Company",
+    "arena": "Mercenary Bastion",
+    "home": "ce3520",
+    "away": "2867be",
+    "players": [
+      {
+        "name": "Marco",
+        "number": 31,
+        "speed": 1.05,
+        "power": 1.0
+      },
+      {
+        "name": "Paolo",
+        "number": 32,
+        "speed": 1.113,
+        "power": 0.94
+      },
+      {
+        "name": "Dante",
+        "number": 33,
+        "speed": 1.092,
+        "power": 0.96
+      },
+      {
+        "name": "Luca",
+        "number": 34,
+        "speed": 1.008,
+        "power": 1.04
+      },
+      {
+        "name": "Enzo",
+        "number": 35,
+        "speed": 0.987,
+        "power": 1.06
+      },
+      {
+        "name": "Rocco",
+        "number": 36,
+        "speed": 1.05,
+        "power": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Peasant Revolt",
+    "arena": "Frozen Commons",
+    "home": "824629",
+    "away": "ffe1aa",
+    "players": [
+      {
+        "name": "Hob",
+        "number": 41,
+        "speed": 1.0,
+        "power": 1.12
+      },
+      {
+        "name": "Cobb",
+        "number": 42,
+        "speed": 1.06,
+        "power": 1.053
+      },
+      {
+        "name": "Ned",
+        "number": 43,
+        "speed": 1.04,
+        "power": 1.075
+      },
+      {
+        "name": "Thom",
+        "number": 44,
+        "speed": 0.96,
+        "power": 1.165
+      },
+      {
+        "name": "Will",
+        "number": 45,
+        "speed": 0.94,
+        "power": 1.187
+      },
+      {
+        "name": "Bran",
+        "number": 46,
+        "speed": 1.0,
+        "power": 1.12
+      }
+    ]
+  },
+  {
+    "name": "Arcane Order",
+    "arena": "Astral Observatory",
+    "home": "202464",
+    "away": "abcafa",
+    "players": [
+      {
+        "name": "Orion",
+        "number": 51,
+        "speed": 1.0,
+        "power": 1.1
+      },
+      {
+        "name": "Aster",
+        "number": 52,
+        "speed": 1.06,
+        "power": 1.034
+      },
+      {
+        "name": "Sol",
+        "number": 53,
+        "speed": 1.04,
+        "power": 1.056
+      },
+      {
+        "name": "Rune",
+        "number": 54,
+        "speed": 0.96,
+        "power": 1.144
+      },
+      {
+        "name": "Vale",
+        "number": 55,
+        "speed": 0.94,
+        "power": 1.166
+      },
+      {
+        "name": "Lux",
+        "number": 56,
+        "speed": 1.0,
+        "power": 1.1
+      }
+    ]
+  },
+  {
+    "name": "Crimson Court",
+    "arena": "The Rose Palace",
+    "home": "df1632",
+    "away": "ffbf2a",
+    "players": [
+      {
+        "name": "Elise",
+        "number": 61,
+        "speed": 1.17,
+        "power": 0.88
+      },
+      {
+        "name": "Anne",
+        "number": 62,
+        "speed": 1.24,
+        "power": 0.827
+      },
+      {
+        "name": "Rose",
+        "number": 63,
+        "speed": 1.217,
+        "power": 0.845
+      },
+      {
+        "name": "Ada",
+        "number": 64,
+        "speed": 1.123,
+        "power": 0.915
+      },
+      {
+        "name": "Joan",
+        "number": 65,
+        "speed": 1.1,
+        "power": 0.933
+      },
+      {
+        "name": "Maeve",
+        "number": 66,
+        "speed": 1.17,
+        "power": 0.88
+      }
+    ]
+  },
+  {
+    "name": "Iron Guard",
+    "arena": "Ironhold Fortress",
+    "home": "ffc022",
+    "away": "ac1615",
+    "players": [
+      {
+        "name": "Rolf",
+        "number": 71,
+        "speed": 0.93,
+        "power": 1.28
+      },
+      {
+        "name": "Gregor",
+        "number": 72,
+        "speed": 0.986,
+        "power": 1.203
+      },
+      {
+        "name": "Otto",
+        "number": 73,
+        "speed": 0.967,
+        "power": 1.229
+      },
+      {
+        "name": "Kurt",
+        "number": 74,
+        "speed": 0.893,
+        "power": 1.331
+      },
+      {
+        "name": "Wolfram",
+        "number": 75,
+        "speed": 0.874,
+        "power": 1.357
+      },
+      {
+        "name": "Hans",
+        "number": 76,
+        "speed": 0.93,
+        "power": 1.28
+      }
+    ]
+  },
+  {
+    "name": "Azure Crusaders",
+    "arena": "Frozen Citadel",
+    "home": "075fd0",
+    "away": "f4ffff",
+    "players": [
+      {
+        "name": "Pierre",
+        "number": 81,
+        "speed": 1.04,
+        "power": 1.03
+      },
+      {
+        "name": "Arno",
+        "number": 82,
+        "speed": 1.102,
+        "power": 0.968
+      },
+      {
+        "name": "Louis",
+        "number": 83,
+        "speed": 1.082,
+        "power": 0.989
+      },
+      {
+        "name": "Henri",
+        "number": 84,
+        "speed": 0.998,
+        "power": 1.071
+      },
+      {
+        "name": "Claude",
+        "number": 85,
+        "speed": 0.978,
+        "power": 1.092
+      },
+      {
+        "name": "Jean",
+        "number": 86,
+        "speed": 1.04,
+        "power": 1.03
+      }
+    ]
+  },
+  {
+    "name": "Royal Lions",
+    "arena": "Crownstone Castle",
+    "home": "173792",
+    "away": "ffda71",
+    "players": [
+      {
+        "name": "Edwin",
+        "number": 91,
+        "speed": 1.06,
+        "power": 1.06
+      },
+      {
+        "name": "Arthur",
+        "number": 92,
+        "speed": 1.124,
+        "power": 0.996
+      },
+      {
+        "name": "Leon",
+        "number": 93,
+        "speed": 1.102,
+        "power": 1.018
+      },
+      {
+        "name": "Gavin",
+        "number": 94,
+        "speed": 1.018,
+        "power": 1.102
+      },
+      {
+        "name": "Hugh",
+        "number": 95,
+        "speed": 0.996,
+        "power": 1.124
+      },
+      {
+        "name": "Roland",
+        "number": 96,
+        "speed": 1.06,
+        "power": 1.06
+      }
+    ]
+  }
+]

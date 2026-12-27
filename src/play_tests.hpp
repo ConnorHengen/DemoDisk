@@ -152,6 +152,38 @@ bool playTests() {
   wing.p = {0, 0, -72};
   wing.tick({});
   CHECK(wing.taken[7]);
+  Depths arena;
+  arena.enter(0);
+  arena.bugs = {{4, 1, 80, 290, 80, 0}};
+  arena.tick({.action = true});
+  arena.tick({});
+  CHECK(arena.bugs[0].open > 0 && arena.bugs[0].hp == 1);
+  for (int j = 0; j < 10; j++)
+    arena.tick({});
+  for (int j = 0; j < 10; j++)
+    arena.tick({.b = true});
+  CHECK(!arena.bugs[0].hp);
+  arena.x = arena.secret() - 32;
+  arena.tick({.action = true});
+  CHECK(arena.smash > 0);
+  for (int i = 0; i < 34; i++)
+    arena.tick({});
+  arena.tick({.use = true});
+  CHECK(arena.bonus > 0);
+  for (int i = 0; i < 9; i++) {
+    arena.x = 65 + i * 64;
+    arena.y = arena.coinY(i) + 30;
+    arena.vy = 0;
+    arena.tick({});
+  }
+  CHECK(arena.prize > 0 && arena.wings > 0);
+  Station equipment;
+  equipment.p = {-6, 0, 3};
+  equipment.yaw = -1.5707963f;
+  equipment.fire();
+  equipment.fire();
+  CHECK(any_of(equipment.walls.begin(), equipment.walls.end(),
+               [](auto &panel) { return panel.tile == 33; }));
 #undef CHECK
   return true;
 }

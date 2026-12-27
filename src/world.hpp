@@ -11,6 +11,8 @@ struct World {
   static constexpr int w = 480, h = 270;
   SDL_Texture *screen = nullptr;
   unsigned char *tex = nullptr, *lab = nullptr;
+  unsigned char *consoles = nullptr;
+  int cw, ch;
   int labW, labH;
   int width, height;
   unsigned pixels[w * h];
@@ -84,6 +86,9 @@ struct World {
     makeMaterials();
     int n;
     tex = stbi_load("assets/tiles.png", &width, &height, &n, 4);
+    consoles = stbi_load("assets/consoles.png", &cw, &ch, &n, 4);
+    if (!consoles)
+      return false;
     lab = stbi_load("assets/lab.png", &labW, &labH, &n, 4);
     if (!lab)
       return false;
@@ -157,7 +162,12 @@ struct World {
         if (tile >= 0) {
           float u = (a.u * da + b.u * db + c.u * dc) * z,
                 v = (a.v * da + b.v * db + c.v * dc) * z;
-          if (tile >= Enamel) {
+          if (tile >= 30 && tile <= 33) {
+            int x = int(((tile - 30) % 2 + .01f + .98f * u) * cw / 2),
+                y = int(((tile - 30) / 2 + .01f + .98f * v) * ch / 2);
+            auto rgb = consoles + 4 * (y * cw + x);
+            col = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+          } else if (tile >= Enamel) {
             int tx = clamp(int(u * 128), 0, 127),
                 ty = clamp(int(v * 128), 0, 127);
             if (tile == Pane) {

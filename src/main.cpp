@@ -1,3 +1,4 @@
+#define STB_IMAGE_STATIC
 #include <SDL3/SDL_main.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -60,33 +61,8 @@ void change(Mode m) {
   mode = m;
   timer = 0;
 }
-SDL_Process *hockey = nullptr;
-void launchHockey() {
-  string path = "assets/hockey/FeudalIce";
-#ifdef __APPLE__
-  path += ".app/Contents/MacOS/FeudalIce";
-#elif defined(_WIN32)
-  path += ".exe";
-#endif
-  path = filesystem::absolute(path).string();
-  const char *args[] = {path.c_str(), nullptr};
-  change(Menu);
-  if (test)
-    return;
-  hockey = SDL_CreateProcess(args, false);
-  if (!hockey) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
-                             ("Could not start hockey. Run bash build-mac.sh "
-                              "with FeudalIce checked out beside DemoDisk.\n" +
-                              string(SDL_GetError()))
-                                 .c_str(),
-                             window);
-    return;
-  }
-  if (stream)
-    SDL_PauseAudioStreamDevice(stream);
-  SDL_HideWindow(window);
-}
+SDL_Texture *load(const char *);
+#include "../hockey/src/app.hpp"
 void start() {
   if (!test)
     fx(39);
@@ -108,7 +84,7 @@ void start() {
     game.emplace<Race>();
     break;
   case 3:
-    game.emplace<Arcana>();
+    ice::app.reset();
     break;
   case 4:
     game.emplace<Depths>();
@@ -199,10 +175,22 @@ void tick(Input k, bool back, bool any) {
     if (back)
       change(Menu);
     else if (timer >= 5) {
-      if (slot == 3)
-        launchHockey();
-      else
-        change(Play);
+      if (slot == 3) {
+        try {
+          ice::start();
+        } catch (const exception &e) {
+          ice::app.reset();
+          change(Menu);
+          if (test)
+            throw;
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                                   "Feudal Ice asset error", e.what(), window);
+          return;
+        }
+        if (stream)
+          SDL_PauseAudioStreamDevice(stream);
+      }
+      change(Play);
     }
     break;
   case Pause:
@@ -214,6 +202,15 @@ void tick(Input k, bool back, bool any) {
       start();
     break;
   case Play:
+    if (slot == 3) {
+      ice::input.poll();
+      ice::app->menu();
+      if (ice::app->quit) {
+        ice::app.reset();
+        change(Menu);
+      }
+      break;
+    }
     if (back) {
       change(Pause);
       break;
@@ -255,6 +252,10 @@ void panel(string title, string hint) {
 }
 void paint() {
   sky(ink, 0x28374e);
+  if (mode == Play && slot == 3) {
+    ice::app->draw();
+    return;
+  }
   auto &s = slots[slot];
   if (mode == Menu || mode == Boot || mode == Settings) {
     SDL_RenderTexture(r, terminal, nullptr, nullptr);
@@ -434,6 +435,12 @@ bool smoke() {
         d.y = 232;
         d.elapsed = .55;
         snap("feet");
+        d.x = 500;
+        d.y = 290;
+        d.bugs[13].phase = 1.55;
+        snap("fish");
+        d.bonus = 12;
+        snap("vault");
       }
     }
     return true;
@@ -568,9 +575,23 @@ bool smoke() {
     start();
     paint();
     if (i == 3) {
-      paint();
       capture("controls");
-      change(Menu);
+      timer = 5;
+      tick({}, false, false);
+      paint();
+      capture("icehome");
+      ice::app->humans = 0;
+      ice::app->start();
+      for (int j = 0; j < 90; j++)
+        tick({}, false, false);
+      paint();
+      capture("match");
+      if (ice::app->g.time <= 0)
+        return false;
+      ice::app->quit = true;
+      tick({}, false, false);
+      if (mode != Menu)
+        return false;
       continue;
     }
     if (i < 6) {
@@ -747,6 +768,11 @@ int main(int argc, char **argv) {
     return 1;
   }
   filesystem::current_path(SDL_GetBasePath());
+  int weaponIndex = 0;
+  for (auto name : {"pistol", "scatter", "rifle", "pick"})
+    if (!weapons[weaponIndex++].load(
+            ("assets/" + string(name) + ".glb").c_str()))
+      return 6;
   if (!crew[0].load("assets/scientist.glb") ||
       !crew[1].load("assets/security.glb") ||
       !crew[2].load("assets/infected.glb"))
@@ -830,6 +856,10 @@ int main(int argc, char **argv) {
     return 6;
   island = load("assets/island.png");
   treasure = load("assets/treasure.png");
+  techno = load("assets/techno.png");
+  puffer = load("assets/puffer.png");
+  if (!techno || !puffer)
+    return 6;
   structures = load("assets/structures.png");
   if (!structures)
     return 6;
@@ -858,6 +888,7 @@ int main(int argc, char **argv) {
       SDL_DestroyAudioStream(e.output);
       SDL_free(e.data);
     }
+    stbi_image_free(world.consoles);
     stbi_image_free(world.lab);
     stbi_image_free(world.tex);
     SDL_DestroyRenderer(r);
@@ -891,8 +922,7 @@ int main(int argc, char **argv) {
         SDL_CloseGamepad(pad);
         pad = nullptr;
       }
-      if (hockey)
-        continue;
+
       if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         any = true;
         auto c = e.key.key;
@@ -939,28 +969,6 @@ int main(int argc, char **argv) {
         else
           k.a = true;
       }
-    }
-    if (hockey) {
-      int code = 0;
-      if (!SDL_WaitProcess(hockey, false, &code)) {
-        SDL_Delay(20);
-        continue;
-      }
-      SDL_DestroyProcess(hockey);
-      hockey = nullptr;
-      SDL_ShowWindow(window);
-      SDL_RaiseWindow(window);
-      if (stream)
-        SDL_ResumeAudioStreamDevice(stream);
-      if (code)
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Feudal Ice",
-                                 "The hockey game exited with an error.",
-                                 window);
-      last = SDL_GetTicksNS();
-      lag = 0;
-      k = {};
-      back = any = false;
-      continue;
     }
     auto keys = SDL_GetKeyboardState(nullptr);
     auto held = [&](SDL_Scancode c, SDL_GamepadButton b, SDL_GamepadAxis a,
@@ -1021,16 +1029,18 @@ int main(int argc, char **argv) {
       any = back = false;
     }
     motor();
-    sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6 ? 6
-                                                                        : slot);
+    if (!(slot == 3 && mode == Play))
+      sound(mode == Menu || mode == Settings || mode == Boot || slot >= 6
+                ? 6
+                : slot);
     color(0);
     SDL_RenderClear(r);
     paint();
     SDL_RenderPresent(r);
     SDL_Delay(1);
   }
-  if (hockey)
-    SDL_DestroyProcess(hockey);
+
+  ice::app.reset();
   save();
   SDL_DestroyAudioStream(stream);
   SDL_free(wav);
@@ -1041,6 +1051,7 @@ int main(int argc, char **argv) {
     SDL_DestroyAudioStream(e.output);
     SDL_free(e.data);
   }
+  stbi_image_free(world.consoles);
   stbi_image_free(world.lab);
   stbi_image_free(world.tex);
   SDL_DestroyRenderer(r);

@@ -50,6 +50,7 @@ struct Station : Run {
   struct Solid {
     Point lo, hi;
     int tile;
+    int damage = 0, lastShot = -1;
   };
   vector<Solid> walls;
   Station() {
@@ -74,14 +75,25 @@ struct Station : Run {
     walls.push_back({{-9, 0, -76}, {9, 4, -75.7}, 0});
     walls.push_back({{-9, 0, -40}, {-5, 4, -39.7}, 19});
     walls.push_back({{-1, 0, -40}, {9, 4, -39.7}, 19});
-    walls.push_back({{-3, 0, -62}, {3, 4, -49}, 16});
+    // Independent equipment bays avoid stretching one screen across the room.
+    for (int i = 0; i < 4; i++)
+      for (int j = 0; j < 2; j++)
+        walls.push_back({{-3.f + j * 3, 0, -62.f + i * 3.25f},
+                         {0.f + j * 3, 4, -58.75f + i * 3.25f},
+                         30});
+    for (float z : {3.f, 10.f, 16.f, -6.f, -19.f, -33.f, -52.f, -71.f})
+      walls.push_back({{-8.84f, .42f, z - 1}, {-8.44f, 2.5f, z + 1}, 32});
+    for (int i = 0; i < 4; i++) {
+      float z = -9.f - i * 1.6f;
+      walls.push_back({{16.27f, 0, z - .51f}, {17.33f, 2.8f, z + .51f}, 34});
+    }
     for (float side : {-1.f, 1.f}) {
       float x = side * 6;
       walls.push_back({{x - 1, 0, -55}, {x + 1, 1.1, -53}, 19});
       walls.push_back({{x - 1, 0, -68}, {x + 1, 3.9, -66}, 0});
     }
     walls.push_back({{1, 0, -47}, {5, 1.2, -45}, 19});
-    walls.push_back({{-2, 0, -74}, {2, 2, -73}, 16});
+    walls.push_back({{-2, 0, -74}, {2, 2, -73}, 30});
     for (int i = 0; i < 3; i++) {
       float z = -8 - i * 14, gap = i == 0 ? 0 : i == 1 ? 4 : -3;
       walls.push_back({{-9, 0, z - .12f}, {gap - 1.8f, 4, z + .12f}, 0});
@@ -187,11 +199,21 @@ struct Station : Run {
       mark({q.x, floorAt(q) + .004f, q.z}, {1, 0, 0}, {0, 0, 1}, blood);
       return;
     }
-    for (auto b : walls) {
+    for (auto &b : walls) {
       auto l = b.lo, h = b.hi;
       if (q.x < l.x || q.x > h.x || q.y < l.y || q.y > h.y || q.z < l.z ||
           q.z > h.z)
         continue;
+      if (!blood && (b.tile == 30 || b.tile == 32 || b.tile == 34) &&
+          b.lastShot != shot) {
+        b.lastShot = shot;
+        b.damage += weapon == 0 ? 1 : weapon == 2 ? 2 : 3;
+        if (b.damage >= (b.tile == 30 ? 4 : 2)) {
+          fx(b.tile == 34 ? 29 : 30);
+          b.tile++;
+          burst(q, dir * (-1), false);
+        }
+      }
       // Trace back from the first solid sample to its entry plane.
       float t = 1e6f;
       int axis = -1;
@@ -467,13 +489,6 @@ struct Station : Run {
         if (prop.damage && !prop.broken)
           w.block(q + Point{0, 1.48, 0}, .71, .05, .5, -1, 0xff5119);
       }
-    for (int i = 0; i < 4; i++) {
-      Point tank{16.8, 0, -9.f - i * 1.6f};
-      w.block(tank, .52, 2.8, .5, 19);
-      w.block(tank + Point{0, .44, 0}, .53, 1.93, .51, -1, 0x215e67);
-      w.orb(tank + Point{-.49, 1.58, 0}, .18, .48, .32, 0x9ffbb7);
-      w.block(tank + Point{0, 2.8, 0}, .12, 1.2, .12, 19);
-    }
     for (int i = 0; i < 8; i++)
       if (!taken[i]) {
         Point a = crates[i];
@@ -485,6 +500,18 @@ struct Station : Run {
     w.pose({}, 0);
     for (auto b : walls) {
       Point d = b.hi - b.lo;
+      if (b.tile >= 34) {
+        Point tank = b.lo + d * .5f;
+        tank.y = 0;
+        if (b.tile == 34) {
+          w.block(tank, .52, 2.8, .5, 19);
+          w.block(tank + Point{0, .44, 0}, .53, 1.93, .51, -1, 0x215e67);
+          w.orb(tank + Point{-.49, 1.58, 0}, .18, .48, .32, 0x9ffbb7);
+        } else
+          w.block(tank, .53, 2.8, .51, 33);
+        w.block(tank + Point{0, 2.8, 0}, .12, 1.2, .12, 19);
+        continue;
+      }
       w.block(b.lo + Point{d.x / 2, 0, d.z / 2}, d.x / 2, d.y, d.z / 2, b.tile);
       if (d.y < .3)
         w.quad(b.lo, b.lo + Point{d.x, 0, 0}, b.lo + Point{d.x, 0, d.z},
@@ -597,29 +624,12 @@ struct Station : Run {
     w.focal = 225;
     float x = .24f - .085f * zoom,
           y = (-.29f + .014f * zoom) - (reload > 0 ? .16f : 0);
-    if (weapon == 3) {
-      float f = max(0.f, cool) * 2;
-      w.block({x, y - .32f, .63f - f * .14f}, .023, .69, .023, 6);
-      w.block({x - .08f, y + .34f, .62f - f * .14f}, .16, .044, .055, 19);
-    } else {
-      w.block({x, y - .15f, .49}, .061, .19, .08, 6);
-      w.block({x, y + .08f, .94}, .04, .055, weapon == 0 ? .085 : .28, 19);
-      w.block({x, y + .13f, .94}, .009, .025, .014, -1, cyan);
-      for (int j = 0; j < 6; j++)
-        w.block({x, y + .104f, .44f + j * .034f}, .067, .014, .008, -1,
-                0x262932);
-      if (weapon == 1)
-        w.block({x, y - .035f, .85}, .104, .095, .16, 6);
-      if (weapon == 2)
-        w.block({x, y - .18f, .71}, .047, .19, .09, 19);
-      w.block({x, y, .58}, weapon == 1 ? .1 : .066, .11, weapon == 0 ? .29 : .4,
-              19);
-      w.block({x, y + .11f, .65}, .04, .023, .13, 19);
-      if (weapon == 1)
-        w.block({x + .09f, y, .81}, .055, .11, .34, 19);
-      if (weapon == 2)
-        w.block({x, y + .13f, .53}, .048, .073, .12, 19);
-    }
+    float swing =
+        weapon == 3 ? sin(clamp(cool / .44f, 0.f, 1.f) * 3.14159f) : 0;
+    w.pose({x - .11f * swing, y + .15f * max(0.f, flash), .66f + .13f * swing},
+           0, 0, -swing * 1.18f);
+    weapons[weapon].paint(0, false);
+    w.pose({}, 0);
     w.present();
     if (flash > 0 && weapon != 3)
       icon(12, 320 + x * w.focal * 1.45f, 180 - (y + .1f) * w.focal * 1.44f,

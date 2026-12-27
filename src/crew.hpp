@@ -28,7 +28,10 @@ struct Actor {
       string name = node.name ? node.name : "";
       for (size_t j = 0; j < node.mesh->primitives_count; j++) {
         auto &prim = node.mesh->primitives[j];
-        auto pos = cgltf_find_accessor(&prim, cgltf_attribute_type_position, 0);
+        cgltf_accessor *pos = nullptr;
+        for (size_t n = 0; n < prim.attributes_count; n++)
+          if (prim.attributes[n].type == cgltf_attribute_type_position)
+            pos = prim.attributes[n].data;
         if (!pos || prim.type != cgltf_primitive_type_triangles)
           continue;
         Face face{};
@@ -94,4 +97,4 @@ struct Actor {
       world.quad(a, b, c, c, -1, f.color, light);
     }
   }
-} crew[3];
+} crew[3], weapons[4];
